@@ -120,19 +120,23 @@ class NemotronEngine:
                 for page in doc
             ]
             pdf_metadata = dict(doc.metadata or {})
+        return assemble(pdf, document_pages, pdf_metadata, SOURCE)
 
-        blocks = [block for page in document_pages for block in page["blocks"]]
-        for order, block in enumerate(blocks):
-            block["document_reading_order"] = order
-        metadata, cover_fields = metadata_from_pages(
-            document_pages, "\n".join(block["text"] for block in blocks), pdf_metadata
-        )
-        return {
+
+def assemble(pdf: Path, document_pages: list[dict[str, Any]], pdf_metadata: dict[str, Any], engine: str) -> dict[str, Any]:
+    """A ``specter.v1`` result from pages a model read: reading order, case metadata and its provenance."""
+    blocks = [block for page in document_pages for block in page["blocks"]]
+    for order, block in enumerate(blocks):
+        block["document_reading_order"] = order
+    metadata, cover_fields = metadata_from_pages(
+        document_pages, "\n".join(block["text"] for block in blocks), pdf_metadata
+    )
+    return {
             "schema_version": "specter.v1",
             "document": {
                 "source_file": str(pdf),
                 "source_name": Path(pdf).name,
-                "engine": SOURCE,
+                "engine": engine,
                 "extraction_mode": "scanned",
                 "page_count": len(document_pages),
                 "metadata": metadata,

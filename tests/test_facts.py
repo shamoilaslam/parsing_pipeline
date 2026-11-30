@@ -495,3 +495,14 @@ def test_a_word_file_carries_its_document_properties_in_metadata_docx(tmp_path):
     written = json.loads((tmp_path / "facts" / "letter.docx" / "letter.docx.json").read_text(encoding="utf-8"))
     assert written["metadata"]["docx"] == props and written["metadata"]["email"] is None
     assert written["file"]["name"] == "letter.docx" and "wordprocessingml" in written["file"]["mime"]
+
+
+def test_llamaparse_blocks_give_tables_their_rows_images_their_caption_and_pages_their_printed_number():
+    table = block("Party\tShare\nBDA\t50%", type="table", source="llamaparse-agentic", rows=[["Party", "Share"], ["BDA", "50%"]])
+    caption = block("Received stamp", order=1, source="llamaparse-agentic", layout_class="image")
+    read = page([table, caption], extraction="scanned", printed_page_number="4", rotation=90)
+    [out] = facts(read)["pages"]
+    assert [[cell["text"] for cell in row] for row in out["blocks"][0]["rows"]] == [["Party", "Share"], ["BDA", "50%"]]
+    assert out["blocks"][1]["type"] == "caption" and out["blocks"][1]["text"] == "Received stamp"
+    assert out["printed_page_number"] == "4" and out["rotation"] == 90
+    assert out["engine"] == "llamaparse-agentic" and out["source"] == "ocr"

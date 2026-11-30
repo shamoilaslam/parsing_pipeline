@@ -25,6 +25,7 @@ from docintel.akn.build import write_akn
 from docintel.facts import write_folder
 from docintel.engines.nemotron_gpu import default_model
 from docintel.engines.urdu_local import hf_reader
+from docintel.engines.urdu_vision import load_dotenv
 from docintel.ingest import normalize_folder
 from docintel.understand.retract import retract_non_court
 from docintel.understand.segment import classify_folder
@@ -50,7 +51,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("folder", type=Path)
     parser.add_argument("--out", type=Path, help="default: <folder>_parsed, beside the input folder")
     parser.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 1), help="documents parsed in parallel")
-    parser.add_argument("--engine", choices=["auto", "digital", "scanned", "nemotron"], default="auto")
+    parser.add_argument("--engine", choices=["auto", "digital", "scanned", "nemotron", "llamaparse"], default="auto")
+    parser.add_argument("--policy", choices=["third_party", "local"], default="third_party",
+                        help="third_party: pages that cannot be read locally go to LlamaParse (EU) when LLAMA_CLOUD_API_KEY is set; "
+                        "local: nothing leaves this machine (Nemotron with --nemotron-model, else local OCR)")
+    parser.add_argument("--tier", choices=["cost_effective", "agentic", "agentic_plus"], default="agentic")
+    parser.add_argument("--max-credits", type=float, help="stop sending to LlamaParse once this many credits are spent")
     parser.add_argument(
         "--nemotron-work", type=Path, help="folder holding the GPU session's raw.jsonl; for --engine nemotron"
     )
@@ -67,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--clean", action="store_true", help="when done, delete the working files (page renders, conversions, timings, Urdu queues); outputs stay")
     args = parser.parse_args(argv)
+    load_dotenv()
+    cloud = args.policy == "third_party" and bool(os.environ.get("LLAMA_CLOUD_API_KEY"))
     if not args.folder.is_dir():
         parser.error(f"{args.folder} is not a folder")
     out = args.out or args.folder.with_name(f"{args.folder.name}_parsed")
@@ -84,10 +92,16 @@ def main(argv: list[str] | None = None) -> int:
         str(args.workers),
         "--engine",
         args.engine,
+        "--policy",
+        args.policy,
+        "--tier",
+        args.tier,
+        *(["--max-credits", str(args.max_credits)] if args.max_credits is not None else []),
     ]
     if args.nemotron_work:
         argv += ["--nemotron-work", str(args.nemotron_work)]
-    model = args.nemotron_model or default_model()
+    # With the cloud on, scans go to LlamaParse; a GPU model is used only when named, or offline.
+    model = args.nemotron_model or (None if cloud else default_model())
     if model:
         argv += ["--nemotron-model", model]
     saved = sys.argv
@@ -106,7 +120,9 @@ def main(argv: list[str] | None = None) -> int:
     (out / "document_types.json").write_text(json.dumps(types, ensure_ascii=False, indent=2), encoding="utf-8")
     retract_non_court(out, types)
     write_akn(out, types)
-    write_folder(out, out / "facts", urdu_ceiling=args.urdu_policy, mark_reader=pipeline.model_reader(model) if model else None,
+    # LlamaParse reads Urdu itself; the Urdu crop stage is for what the offline readers could not read.
+    urdu_ceiling = "local" if args.policy == "local" else args.urdu_policy
+    write_folder(out, out / "facts", urdu_ceiling=urdu_ceiling, mark_reader=pipeline.model_reader(model) if model else None,
                  urdu_reader=hf_reader(args.urdu_local_model) if args.urdu_local_model else None)
     summary = report.summarise(report.load(out), manifest)
     (out / "report.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")

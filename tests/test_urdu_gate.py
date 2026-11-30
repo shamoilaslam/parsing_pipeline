@@ -114,3 +114,11 @@ def test_urdu_crops_go_to_the_eu_region_agentic_urdu_first_uncached_and_are_dele
     assert '"disable_cache": true' in body and '"tier": "agentic"' in body and '"latest"' not in body and '["ur", "en"]' in body and '"file1"' in body
     assert ("DELETE", "https://api.cloud.eu.llamaindex.ai/api/v2/parse/job1") in [(m, u) for m, u, _ in seen]
     assert ("DELETE", "https://api.cloud.eu.llamaindex.ai/api/v1/beta/files/file1") in [(m, u) for m, u, _ in seen]
+def test_urdu_already_read_by_llamaparse_or_a_backup_model_is_not_sent_again(tmp_path):
+    pdf, prediction = case(tmp_path, ["جو جائیداد", "وصولی"])
+    data = json.loads(prediction.read_text(encoding="utf-8"))
+    data["pages"][0]["blocks"][0]["source"] = "llamaparse-agentic"
+    data["pages"][0]["blocks"][1]["source"] = "vlm-gemini"
+    prediction.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    manifest = json.loads(prepare_queue(pdf, prediction, tmp_path / "out", ceiling="third_party").read_text(encoding="utf-8"))
+    assert manifest["tasks"] == []

@@ -21,6 +21,23 @@ Status key: **built** = in the repo and tested. **untested** = code exists, neve
 **Field shape (target for every metadata field):** `{value, quote, page, bbox, confidence, source: rule|model}`.
 A model-produced value is accepted only if its `quote` appears verbatim in the page text.
 
+## 1a. Reader for pages we cannot read locally: LlamaParse (default from 2026-12)
+
+Triage keeps every page with a readable text layer local. The rest of a document goes to LlamaParse
+(`docintel/engines/llamaparse.py`) in one job, EU region (`api.cloud.eu.llamaindex.ai`), `tier=agentic` with its
+cost optimiser, pinned `version`, `ocr_parameters.languages` `["ur","en"]` or `["en","ur"]` from the document's
+own text. A page below confidence 0.6 or not read is sent again at `agentic_plus`; still not read, it goes to
+Gemini then OpenAI (`docintel/engines/vlm_backup.py`, text only, page box, `needs_review`); else it fails alone.
+Raw results are kept in `<out>/_llamaparse` (reruns are free) and a credit ledger enforces `--max-credits`.
+
+Privacy: `disable_cache: true`; the job and the uploaded file are deleted right after the result is saved;
+LlamaIndex does not train on customer content unless an org admin opts in to its data-sharing program (keep it
+off); self-serve inputs and outputs are deleted within 48 hours. Gemini must be a billing-enabled project.
+`--policy local` sends nothing: Nemotron (`--nemotron-model`) or local OCR, plus the Urdu, marks and safety-net
+stages, which now run only on that offline path.
+
+Cost: credits per page fast 1, cost_effective 3, agentic 10, agentic_plus 25 (about $0.015 per agentic page).
+
 ## 1b. Two output layers
 
 - **Legal research layer** (unchanged): `<stem>.json`, `<stem>.md`, `metadata/`, `akn/`, `document_types.json`.

@@ -370,6 +370,8 @@ def prepare_queue(
             for block in prediction.get("pages", [])[page_index].get("blocks", []):
                 if not block.get("contains_rtl"):
                     continue
+                if str(block.get("source", "")).startswith(("llamaparse", "vlm-")):
+                    continue  # already read by a vision model: nothing to send again
                 # The provider is a third party: text local reading found sensitive stays here.
                 local_only = not may_send(engine="third_party", ceiling=ceiling, text=block.get("text", ""))
                 if local_only:

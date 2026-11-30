@@ -23,6 +23,7 @@ import argparse
 import functools
 import hashlib
 import json
+import os
 import re
 import time
 from collections import Counter
@@ -36,7 +37,10 @@ from docintel.schema.v2 import upgrade
 from docintel.engines.base import Engine
 from docintel.engines.local import NativeEngine, OcrEngine
 from docintel.engines.native import write_result
+from docintel.engines.llamaparse import LlamaCloudClient, LlamaParseEngine
 from docintel.engines.nemotron_engine import NemotronEngine, live_transport, log_transport
+from docintel.engines.urdu_vision import load_dotenv
+from docintel.engines.vlm_backup import backup_chain
 from docintel.engines.nemotron_gpu import page_reader
 from docintel.router import route
 from docintel.triage import profile_page
@@ -112,8 +116,11 @@ def model_reader(model: str):
 
 
 def _scan_engine(engine: str, out: Path, nemotron_work: Path | None, nemotron_model: str | None,
-                 ocr: dict[str, object]) -> Engine:
-    """Nemotron when it can run (a model to run, or output a GPU session left), local OCR otherwise."""
+                 ocr: dict[str, object], cloud: bool = False, tier: str = "agentic",
+                 max_credits: float | None = None) -> Engine:
+    """LlamaParse when the cloud is allowed; offline, Nemotron when it can run, else local OCR."""
+    if cloud:
+        return LlamaParseEngine(LlamaCloudClient(), tier=tier, backup=backup_chain(), max_credits=max_credits)
     if nemotron_model:
         reader = model_reader(nemotron_model)
         return NemotronEngine(live_transport(nemotron_work or out / "_nemotron", reader), mark_reader=reader)
@@ -128,14 +135,14 @@ def _scan_engine(engine: str, out: Path, nemotron_work: Path | None, nemotron_mo
 def parse_pdf(pdf: Path, out: Path, engine: str = "auto", rtl_mode: str = "image", render_scale: float = 2.0,
               preprocess_variant: str = "grayscale", retry_threshold: float = 0.45,
               stem: str | None = None, save_page_images: bool = False,
-              nemotron_work: Path | None = None, nemotron_model: str | None = None) -> dict[str, object]:
+              nemotron_work: Path | None = None, nemotron_model: str | None = None, cloud: bool = False,
+              tier: str = "agentic", max_credits: float | None = None) -> dict[str, object]:
     """Route one PDF to the engine that can read it, per page where they differ.
 
     Pages with a readable text layer are read natively.  The other pages go to
-    Nemotron Parse, which finds the regions, their types and boxes and reads them
-    in one pass: live when ``nemotron_model`` is given, or from the output a GPU
-    session left in ``nemotron_work``.  Without either, they go to local OCR, and
-    so does a document the model failed on.
+    LlamaParse when ``cloud`` is on.  Offline they go to Nemotron Parse (live with
+    ``nemotron_model``, or from the output a GPU session left in ``nemotron_work``),
+    and without either to local OCR, which also reads a document a model failed on.
     """
     route = classify_pdf(pdf)
     selected = engine if engine != "auto" else ("scanned" if route["mode"] != "digital" else "digital")
@@ -144,20 +151,24 @@ def parse_pdf(pdf: Path, out: Path, engine: str = "auto", rtl_mode: str = "image
     else:
         ocr = dict(render_scale=render_scale, preprocess_variant=preprocess_variant,
                    retry_threshold=retry_threshold, save_page_images=save_page_images)
-        scan_engine = _scan_engine(engine, out, nemotron_work, nemotron_model, ocr)
+        scan_engine = _scan_engine(engine, out, nemotron_work, nemotron_model, ocr, cloud, tier, max_credits)
         # Read only the pages that need it.  A mixed document's readable pages
         # are taken from the digital parse below, so OCR-ing them costs ~30s
         # each and the result is thrown away.
         try:
             result = scan_engine.parse(pdf, out, pages=route["scan_pages"], stem=stem)
-        except Exception as error:  # a model failure must not lose the document
-            if not isinstance(scan_engine, NemotronEngine) or engine == "nemotron":
+        except Exception as error:  # a model or service failure must not lose the document
+            if isinstance(scan_engine, OcrEngine) or engine in ("nemotron", "llamaparse"):
                 raise
+            label = "llamaparse" if isinstance(scan_engine, LlamaParseEngine) else "nemotron"
+            reason = error if label == "nemotron" else f"{type(error).__name__}: {error}"
             result = OcrEngine(**ocr).parse(pdf, out, pages=route["scan_pages"], stem=stem)
-            result["document"].setdefault("warnings", []).append(f"nemotron_failed: {error}")
+            result["document"].setdefault("warnings", []).append(f"{label}_failed: {reason}")
             selected = "scanned"
         else:
-            if isinstance(scan_engine, NemotronEngine):
+            if isinstance(scan_engine, LlamaParseEngine):
+                selected = "llamaparse"
+            elif isinstance(scan_engine, NemotronEngine):
                 selected = "nemotron"
         if route["native_pages"]:
             result = _merge_native_pages(result, NativeEngine(rtl_mode=rtl_mode).parse(pdf, out, stem=stem),
@@ -259,14 +270,15 @@ def _parse_one(job: tuple) -> tuple[dict[str, object] | None, dict[str, object] 
     this process or in a worker pool without the two paths diverging.  One
     unreadable PDF must never end a 30,000-document run.
     """
-    pdf, out, engine, rtl_mode, render_scale, preprocess_variant, retry_threshold, stem, page_images, nemotron = job
-    nemotron_work, nemotron_model = nemotron or (None, None)
+    pdf, out, engine, rtl_mode, render_scale, preprocess_variant, retry_threshold, stem, page_images, scan = job
+    scan = scan or {}
     started = time.perf_counter()
     try:
         result = parse_pdf(pdf, out, engine=engine, rtl_mode=rtl_mode, render_scale=render_scale,
                            preprocess_variant=preprocess_variant, retry_threshold=retry_threshold,
-                           stem=stem, save_page_images=page_images, nemotron_work=nemotron_work,
-                           nemotron_model=nemotron_model)
+                           stem=stem, save_page_images=page_images, nemotron_work=scan.get("work"),
+                           nemotron_model=scan.get("model"), cloud=scan.get("cloud", False),
+                           tier=scan.get("tier", "agentic"), max_credits=scan.get("max_credits"))
         for enricher in ENRICHERS:
             enricher.enrich(result, pdf)
         upgrade(result, pdf)
@@ -285,7 +297,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Parse a folder of legal PDFs into Specter JSON, Markdown, and metadata.")
     parser.add_argument("pdf", nargs="+", type=Path, help="PDF files, glob patterns, or folders")
     parser.add_argument("--out", type=Path, default=Path("artifacts/run"))
-    parser.add_argument("--engine", choices=["auto", "digital", "scanned", "nemotron"], default="auto")
+    parser.add_argument("--engine", choices=["auto", "digital", "scanned", "nemotron", "llamaparse"], default="auto")
+    parser.add_argument("--policy", choices=["third_party", "local"], default="third_party",
+                        help="third_party: pages we cannot read go to LlamaParse (EU), if LLAMA_CLOUD_API_KEY is set; local: nothing leaves this machine")
+    parser.add_argument("--tier", choices=["cost_effective", "agentic", "agentic_plus"], default="agentic", help="LlamaParse tier")
+    parser.add_argument("--max-credits", type=float, help="stop sending to LlamaParse once this many credits are spent")
     parser.add_argument("--nemotron-work", type=Path, help="folder holding the GPU session's raw.jsonl (for --engine nemotron), or where a live run keeps its model output")
     parser.add_argument("--nemotron-model", help="read scan pages with Nemotron Parse now, on this machine: a hub id or a local folder")
     parser.add_argument("--rtl-mode", choices=["raw", "image", "both"], default="image")
@@ -298,6 +314,10 @@ def main() -> None:
     parser.add_argument("--page-images", action="store_true", help="also keep the rendered page image of every scanned page; it is OCR input, nothing reads it back, and it was 63%% of a corpus run's bytes -- `specter inspect` re-renders from the source PDF instead")
     parser.add_argument("--workers", type=int, default=1, help="parse this many documents in parallel; documents are independent, so this scales close to linearly")
     args = parser.parse_args()
+    load_dotenv()
+    cloud = args.policy == "third_party" and args.engine in ("auto", "llamaparse") and bool(os.environ.get("LLAMA_CLOUD_API_KEY"))
+    if args.engine == "llamaparse" and not cloud:
+        parser.error("--engine llamaparse needs LLAMA_CLOUD_API_KEY and --policy third_party")
     if args.nemotron_model:
         args.workers = 1  # one model on one GPU: documents are read in turn
     pdfs = expand_paths(args.pdf, args.recursive)
@@ -327,7 +347,8 @@ def main() -> None:
             continue
         jobs.append((pdf, args.out, args.engine, args.rtl_mode, args.render_scale,
                      args.preprocess_variant, args.retry_threshold, stem, args.page_images,
-                     (args.nemotron_work, args.nemotron_model) if args.nemotron_work or args.nemotron_model else None))
+                     {"work": args.nemotron_work, "model": args.nemotron_model, "cloud": cloud, "tier": args.tier,
+                      "max_credits": args.max_credits}))
 
     # Documents are independent, so the only shared state is the output folder
     # and each job writes files named after its own stem.  Collision and

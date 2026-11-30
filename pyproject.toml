@@ -32,6 +32,8 @@ dependencies = [
 ocr = ["rapidocr-onnxruntime==1.2.3"]
 # Reading an item's original file (docintel items): spreadsheet cells, legacy .xls, Outlook .msg.
 originals = ["openpyxl>=3.1", "xlrd>=2", "extract-msg>=0.48"]
+# The default reader for pages that cannot be read locally (scans, photos, Urdu): LlamaParse, EU region.
+cloud = ["llama-cloud>=2.8"]
 # The local Urdu recogniser experiments only (`specter/urdu_ocr.py`).
 urdu = [
   "accelerate==1.12.0",

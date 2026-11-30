@@ -147,8 +147,10 @@ def _block(block: dict[str, Any], order: int, page: dict[str, Any], from_ocr: bo
             "language": _language(block.get("text") or "") if block.get("text") else block.get("language", "unknown")}
     if _unread_urdu(block) or block.get("type") == "illegible":
         return {**base, "type": "illegible", "text": "", "confidence": 0.0}
-    kind = BLOCK_TYPES.get(block.get("type"), "paragraph")
+    kind = "caption" if block.get("layout_class") == "image" else BLOCK_TYPES.get(block.get("type"), "paragraph")
     text = _clean(block["text"], from_ocr)
+    if kind == "table" and block.get("rows"):  # the engine's own cells (LlamaParse), not cells parsed back out of text
+        return {**base, "type": kind, "rows": [[{"text": str(cell), "bbox": []} for cell in row] for row in block["rows"]]}
     if kind == "table" and (rows := _rows(text)):
         return {**base, "type": kind, "rows": rows}
     if kind in ("paragraph", "heading", "list_item", "footnote"):
@@ -235,7 +237,7 @@ def _page(page: dict[str, Any], image: str | None, image_file: Path | None = Non
         "language": _shares(blocks),
         "quality": {"score": score, "ocr_confidence": ocr_confidence, "flags": flags,
                     "skew_degrees": skew},
-        "printed_page_number": _printed_number(edge["footer"], edge["header"]),
+        "printed_page_number": page.get("printed_page_number") or _printed_number(edge["footer"], edge["header"]),
         "header_text": edge["header"], "footer_text": edge["footer"],
         "text": "\n\n".join(
             text for block in blocks if block["type"] not in APART and (text := _body_text(block).strip())
