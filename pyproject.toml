@@ -30,6 +30,8 @@ dependencies = [
 # Pinned to the version every scanned-slice number was measured with.  (The
 # old ">=1.3" named releases that do not exist for Python 3.13.)
 ocr = ["rapidocr-onnxruntime==1.2.3"]
+# Reading an item's original file (docintel items): spreadsheet cells, legacy .xls, Outlook .msg.
+originals = ["openpyxl>=3.1", "xlrd>=2", "extract-msg>=0.48"]
 # The local Urdu recogniser experiments only (`specter/urdu_ocr.py`).
 urdu = [
   "accelerate==1.12.0",

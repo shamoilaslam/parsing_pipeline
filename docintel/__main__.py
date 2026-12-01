@@ -8,6 +8,7 @@ import sys
 
 COMMANDS = {
     "run": ("docintel.run", "One step: parse every PDF under a folder into a parsed folder, then summarise it"),
+    "items": ("docintel.items", "Parse what the intake pipeline hands over: one folder per item, keyed to its item row"),
     "parse": ("docintel.pipeline", "Parse a folder (or files) into JSON, Markdown, and metadata"),
     "report": ("docintel.report", "Summarise what a corpus run produced: routes, failures, disagreements, worst documents"),
     "inspect": ("docintel.inspect_html", "Render parsed output beside the source pages, with bounding boxes"),

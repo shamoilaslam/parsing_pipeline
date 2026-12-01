@@ -45,7 +45,7 @@ def clean_work(out: Path) -> None:
         shutil.rmtree(queue, ignore_errors=True)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Parse every PDF under a folder into a parsed folder.")
     parser.add_argument("folder", type=Path)
     parser.add_argument("--out", type=Path, help="default: <folder>_parsed, beside the input folder")
@@ -66,7 +66,7 @@ def main() -> int:
         "A crop is kept only if two readings of it agree; with --urdu-policy local nothing leaves the machine",
     )
     parser.add_argument("--clean", action="store_true", help="when done, delete the working files (page renders, conversions, timings, Urdu queues); outputs stay")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not args.folder.is_dir():
         parser.error(f"{args.folder} is not a folder")
     out = args.out or args.folder.with_name(f"{args.folder.name}_parsed")

@@ -95,22 +95,51 @@ def _attachments(message: email.message.EmailMessage, out_pdf: Path) -> list[dic
     return listed
 
 
-def email_to_pdf(source: Path, out_pdf: Path) -> dict[str, Any]:
-    message = email.message_from_binary_file(source.open("rb"), policy=email.policy.default)
+def _open_msg(path: Path) -> Any:
+    import extract_msg  # the optional "mail" extra
+
+    return extract_msg.Message(str(path))
+
+
+def _msg_headers(path: Path) -> dict[str, Any]:
+    message = _open_msg(path)
+    try:
+        split = lambda value: [part.strip() for part in str(value).replace(";", ",").split(",") if part.strip()] if value else []
+        return {"from": message.sender, "to": split(message.to), "cc": split(message.cc),
+                "date": str(message.date) if message.date is not None else None, "subject": message.subject,
+                "body_text": message.body or ""}
+    finally:
+        message.close()
+
+
+def _eml(source: Path) -> tuple[email.message.EmailMessage, dict[str, Any]]:
+    with source.open("rb") as handle:
+        message = email.message_from_binary_file(handle, policy=email.policy.default)
     body_part = message.get_body(("plain", "html"))
-    body = body_part.get_content() if body_part is not None else ""
     meta: dict[str, Any] = {
         "from": message["From"],
         "to": _addresses(message["To"]),
         "cc": _addresses(message["Cc"]),
         "date": message["Date"],
         "subject": message["Subject"],
+        "body_text": str(body_part.get_content() if body_part is not None else ""),
     }
+    return message, meta
+
+
+def read_headers(source: Path) -> dict[str, Any]:
+    """Sender, recipients, date, subject and body of an .eml or .msg, exactly as the message holds them."""
+    return _msg_headers(source) if source.suffix.lower() == ".msg" else _eml(source)[1]
+
+
+def email_to_pdf(source: Path, out_pdf: Path) -> dict[str, Any]:
+    message, meta = _eml(source)
+    body = meta.pop("body_text")
     lines = [f"{name}: {message[name]}" for name in HEADERS if message[name]] + [""]
     for paragraph in str(body).splitlines():
         lines += textwrap.wrap(paragraph, WRAP) or [""]
     meta["warnings"] = _draw(lines, out_pdf)
-    meta["body_text"] = str(body)
+    meta["body_text"] = body
     meta["attachments"] = _attachments(message, out_pdf)
     sidecar_path(out_pdf).write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     return meta
