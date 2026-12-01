@@ -1,0 +1,401 @@
+{
+ "job": {
+  "id": "pjb-gz3a5hr5snavzakzf90ecxvyr97g",
+  "project_id": "7fe1cd44-19b7-44cf-8853-01fff86d6f16",
+  "status": "COMPLETED",
+  "created_at": "2026-12-01T08:40:37.321355Z",
+  "error_message": null,
+  "name": "X01.pdf",
+  "tier": "agentic",
+  "updated_at": "2026-12-01T08:40:39.435924Z",
+  "usage": null,
+  "user_metadata": null
+ },
+ "forms": null,
+ "images_content_metadata": null,
+ "items": {
+  "pages": [
+   {
+    "items": [
+     {
+      "md": "2.2 The Joint Venture shall be conducted in accordance with this Agreement, applicable licences and permits, and the laws applicable to the activities undertaken.",
+      "value": "2.2 The Joint Venture shall be conducted in accordance with this Agreement, applicable licences and permits, and the laws applicable to the activities undertaken.",
+      "bbox": [
+       {
+        "h": 30.32,
+        "w": 426.51,
+        "x": 75.65,
+        "y": 62.3,
+        "confidence": 1.0,
+        "end_index": 161,
+        "label": "text",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "type": "text"
+     },
+     {
+      "md": "2.3 Nothing in this Agreement shall be construed as a guarantee that a mineral deposit will be discovered or that any discovery will be capable of commercial development.",
+      "value": "2.3 Nothing in this Agreement shall be construed as a guarantee that a mineral deposit will be discovered or that any discovery will be capable of commercial development.",
+      "bbox": [
+       {
+        "h": 28.62,
+        "w": 394.93,
+        "x": 76.25,
+        "y": 100.19,
+        "confidence": 1.0,
+        "end_index": 169,
+        "label": "text",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "type": "text"
+     },
+     {
+      "level": 2,
+      "md": "## ARTICLE 3 - CREATION OF JOINT VENTURE AND PERCENTAGE INTERESTS",
+      "value": "ARTICLE 3 - CREATION OF JOINT VENTURE AND PERCENTAGE INTERESTS",
+      "bbox": [
+       {
+        "h": 11.79,
+        "w": 391.36,
+        "x": 76.25,
+        "y": 138.07,
+        "confidence": 1.0,
+        "end_index": 64,
+        "label": "paragraph_title",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "type": "heading"
+     },
+     {
+      "md": "3.1 The Parties hereby establish a contractual joint venture to carry out the Joint Venture Activities. The Joint Venture is not, by reason of this Agreement alone, a separate corporation or legal person.",
+      "value": "3.1 The Parties hereby establish a contractual joint venture to carry out the Joint Venture Activities. The Joint Venture is not, by reason of this Agreement alone, a separate corporation or legal person.",
+      "bbox": [
+       {
+        "h": 29.47,
+        "w": 439.02,
+        "x": 76.84,
+        "y": 159.12,
+        "confidence": 1.0,
+        "end_index": 203,
+        "label": "text",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "type": "text"
+     },
+     {
+      "md": "3.2 The initial Percentage Interests in the Joint Venture shall be as follows:",
+      "value": "3.2 The initial Percentage Interests in the Joint Venture shall be as follows:",
+      "bbox": [
+       {
+        "h": 13.47,
+        "w": 317.5,
+        "x": 76.84,
+        "y": 197.01,
+        "confidence": 1.0,
+        "end_index": 77,
+        "label": "text",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "type": "text"
+     },
+     {
+      "csv": "\"Party\",\"Initial Percentage Interest\"\n\"Balochistan Development Authority\",\"50%\"\n\"BHP Minerals International Exploration Inc.\",\"50%\"",
+      "html": "<table><thead><tr><th>Party</th><th>Initial Percentage Interest</th></tr></thead><tbody><tr><td>Balochistan Development Authority</td><td>50%</td></tr><tr><td>BHP Minerals International Exploration Inc.</td><td>50%</td></tr></tbody></table>",
+      "md": "| Party                                       | Initial Percentage Interest |\n| ------------------------------------------- | --------------------------- |\n| Balochistan Development Authority           | 50%                         |\n| BHP Minerals International Exploration Inc. | 50%                         |",
+      "rows": [
+       [
+        "Party",
+        "Initial Percentage Interest"
+       ],
+       [
+        "Balochistan Development Authority",
+        "50%"
+       ],
+       [
+        "BHP Minerals International Exploration Inc.",
+        "50%"
+       ]
+      ],
+      "bbox": [
+       {
+        "h": 63.15,
+        "w": 439.02,
+        "x": 76.84,
+        "y": 214.69,
+        "confidence": 0.9,
+        "end_index": 310,
+        "label": "table",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "merged_from_pages": null,
+      "merged_into_page": null,
+      "parse_concerns": null,
+      "type": "table"
+     },
+     {
+      "md": "3.3 BHPM shall be entitled to earn a seventy-five percent (75%) Percentage Interest in the Joint Venture by completing the agreed exploration expenditure and work commitments, and by satisfying the applicable steps and conditions set out in this Agreement and any approved work programme.",
+      "value": "3.3 BHPM shall be entitled to earn a seventy-five percent (75%) Percentage Interest in the Joint Venture by completing the agreed exploration expenditure and work commitments, and by satisfying the applicable steps and conditions set out in this Agreement and any approved work programme.",
+      "bbox": [
+       {
+        "h": 59.78,
+        "w": 415.78,
+        "x": 77.44,
+        "y": 277.83,
+        "confidence": 1.0,
+        "end_index": 287,
+        "label": "text",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "type": "text"
+     },
+     {
+      "md": "3.4 Upon BHPM's completion of the required earning steps, the Percentage Interests shall be adjusted to reflect BHPM's earned interest. The Authority's interest shall be correspondingly adjusted, subject to the terms of this Agreement and any rights expressly reserved to the Authority.",
+      "value": "3.4 Upon BHPM's completion of the required earning steps, the Percentage Interests shall be adjusted to reflect BHPM's earned interest. The Authority's interest shall be correspondingly adjusted, subject to the terms of this Agreement and any rights expressly reserved to the Authority.",
+      "bbox": [
+       {
+        "h": 44.62,
+        "w": 439.01,
+        "x": 77.44,
+        "y": 344.35,
+        "confidence": 1.0,
+        "end_index": 285,
+        "label": "text",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "type": "text"
+     },
+     {
+      "md": "3.5 The Parties shall record any adjustment in Percentage Interests in their accounts and in the records maintained for the Joint Venture. No adjustment shall take effect unless the relevant earning requirements have been met and the adjustment is documented in writing.",
+      "value": "3.5 The Parties shall record any adjustment in Percentage Interests in their accounts and in the records maintained for the Joint Venture. No adjustment shall take effect unless the relevant earning requirements have been met and the adjustment is documented in writing.",
+      "bbox": [
+       {
+        "h": 45.26,
+        "w": 431.87,
+        "x": 78.03,
+        "y": 395.7,
+        "confidence": 1.0,
+        "end_index": 269,
+        "label": "text",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "type": "text"
+     },
+     {
+      "md": "3.6 Each Party shall contribute to Joint Venture costs in proportion to its Percentage Interest, except to the extent that this Agreement provides for an earning expenditure, a sole-risk activity, or another allocation approved in writing.",
+      "value": "3.6 Each Party shall contribute to Joint Venture costs in proportion to its Percentage Interest, except to the extent that this Agreement provides for an earning expenditure, a sole-risk activity, or another allocation approved in writing.",
+      "bbox": [
+       {
+        "h": 44.63,
+        "w": 432.47,
+        "x": 78.03,
+        "y": 448.74,
+        "confidence": 1.0,
+        "end_index": 238,
+        "label": "text",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "type": "text"
+     },
+     {
+      "md": "3.7 A Party shall not be liable for the obligations of the other Party except as expressly provided in this Agreement. Each Party shall bear its allocated share of the Joint Venture's obligations and costs.",
+      "value": "3.7 A Party shall not be liable for the obligations of the other Party except as expressly provided in this Agreement. Each Party shall bear its allocated share of the Joint Venture's obligations and costs.",
+      "bbox": [
+       {
+        "h": 29.47,
+        "w": 435.44,
+        "x": 78.63,
+        "y": 500.1,
+        "confidence": 1.0,
+        "end_index": 205,
+        "label": "text",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "type": "text"
+     },
+     {
+      "level": 2,
+      "md": "## ARTICLE 4 - CONTRIBUTIONS, ACCOUNTS AND FUNDING",
+      "value": "ARTICLE 4 - CONTRIBUTIONS, ACCOUNTS AND FUNDING",
+      "bbox": [
+       {
+        "h": 11.79,
+        "w": 296.64,
+        "x": 79.23,
+        "y": 538.83,
+        "confidence": 0.938,
+        "end_index": 49,
+        "label": "paragraph_title",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "type": "heading"
+     },
+     {
+      "md": "4.1 The Parties shall make available the contributions required to carry out each approved programme and budget in accordance with their respective obligations under this Agreement.",
+      "value": "4.1 The Parties shall make available the contributions required to carry out each approved programme and budget in accordance with their respective obligations under this Agreement.",
+      "bbox": [
+       {
+        "h": 29.46,
+        "w": 431.27,
+        "x": 79.23,
+        "y": 559.88,
+        "confidence": 1.0,
+        "end_index": 180,
+        "label": "text",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "type": "text"
+     },
+     {
+      "md": "4.2 The Manager shall submit proposed programmes and budgets for consideration by the Parties. Each proposed budget shall identify estimated expenditure, the work to be performed, the expected timing and any material assumptions.",
+      "value": "4.2 The Manager shall submit proposed programmes and budgets for consideration by the Parties. Each proposed budget shall identify estimated expenditure, the work to be performed, the expected timing and any material assumptions.",
+      "bbox": [
+       {
+        "h": 44.62,
+        "w": 439.61,
+        "x": 78.63,
+        "y": 596.08,
+        "confidence": 1.0,
+        "end_index": 228,
+        "label": "text",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "type": "text"
+     },
+     {
+      "md": "4.3 The Manager shall maintain separate and proper books and accounts for the Joint Venture. The accounts shall identify Joint Venture receipts, expenditures, assets, liabilities and each Party's contributions.",
+      "value": "4.3 The Manager shall maintain separate and proper books and accounts for the Joint Venture. The accounts shall identify Joint Venture receipts, expenditures, assets, liabilities and each Party's contributions.",
+      "bbox": [
+       {
+        "h": 42.09,
+        "w": 417.57,
+        "x": 79.23,
+        "y": 648.28,
+        "confidence": 1.0,
+        "end_index": 209,
+        "label": "text",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "type": "text"
+     },
+     {
+      "md": "4.4 Each Party may, on reasonable notice and during ordinary business hours, inspect and copy the Joint Venture books, records and supporting documents, subject to reasonable safeguards for confidential material.",
+      "value": "4.4 Each Party may, on reasonable notice and during ordinary business hours, inspect and copy the Joint Venture books, records and supporting documents, subject to reasonable safeguards for confidential material.",
+      "bbox": [
+       {
+        "h": 42.93,
+        "w": 439.61,
+        "x": 79.23,
+        "y": 699.64,
+        "confidence": 1.0,
+        "end_index": 211,
+        "label": "text",
+        "r": null,
+        "start_index": 0
+       }
+      ],
+      "type": "text"
+     },
+     {
+      "items": [
+       {
+        "md": "SYNTHETIC DOCUMENT for software testing. Not a real record. Page 2",
+        "value": "SYNTHETIC DOCUMENT for software testing. Not a real record. Page 2",
+        "bbox": [
+         {
+          "h": 8.43,
+          "w": 245.75,
+          "x": 177.86,
+          "y": 809.82,
+          "confidence": 1.0,
+          "end_index": 65,
+          "label": "footer",
+          "r": null,
+          "start_index": 0
+         }
+        ],
+        "type": "text"
+       }
+      ],
+      "md": "SYNTHETIC DOCUMENT for software testing. Not a real record. Page 2",
+      "bbox": [
+       {
+        "h": 8.43,
+        "w": 245.75,
+        "x": 177.86,
+        "y": 809.82,
+        "confidence": null,
+        "end_index": null,
+        "label": null,
+        "r": null,
+        "start_index": null
+       }
+      ],
+      "type": "footer"
+     }
+    ],
+    "page_height": 841.92,
+    "page_number": 2,
+    "page_width": 595.68,
+    "success": true,
+    "revisions": null
+   }
+  ]
+ },
+ "job_metadata": null,
+ "markdown": null,
+ "markdown_full": null,
+ "metadata": {
+  "pages": [
+   {
+    "page_number": 2,
+    "confidence": 0.8,
+    "cost_optimized": true,
+    "original_orientation_angle": 0,
+    "printed_page_number": "2",
+    "slide_section_name": null,
+    "speaker_notes": null,
+    "triggered_auto_mode": false,
+    "watermark": null
+   }
+  ],
+  "document": {
+   "confidence": null,
+   "confidence_breakdown": null
+  }
+ },
+ "raw_parameters": null,
+ "result_content_metadata": null,
+ "text": null,
+ "text_full": null,
+ "debug": null
+}

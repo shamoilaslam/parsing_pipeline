@@ -31,7 +31,9 @@ from docintel.engines.nemotron_engine import Failure, _failed_page, _unread_page
 from docintel.quality import text_quality
 
 EU_BASE_URL = "https://api.cloud.eu.llamaindex.ai"
-VERSION = "2026-07-24"  # pinned: the same request gives the same parser
+# Pinned per tier (the same request gives the same parser).  Each tier offers its own versions, and a version a
+# tier does not offer is rejected with a 422: agentic_plus has no 2026-07-24.
+VERSIONS = {"fast": "2026-07-24", "cost_effective": "2026-07-24", "agentic": "2026-07-24", "agentic_plus": "2026-11-27"}
 AGENTIC_TIERS = {"agentic", "agentic_plus"}
 STRONGEST = "agentic_plus"
 CONFIDENCE_BAR = 0.6  # below this a page is read again by the strongest tier
@@ -46,13 +48,31 @@ BLOCK_TYPE = {
 Backup = Callable[[bytes], "tuple[str, str] | None"]  # page image (PNG) -> (text, provider) or None
 
 
+# Published credits per page (docs, 2026-12).  Used only when a job does not report its own usage.
+CREDITS_PER_PAGE = {"fast": 1.0, "cost_effective": 3.0, "agentic": 10.0, "agentic_plus": 25.0}
+
+
+def credits_used(result: dict[str, Any], tier: str) -> float:
+    """What a job cost: its own report, else the published rate per page (a cost-optimised page at cost_effective)."""
+    reported = ((result.get("job") or {}).get("usage") or {}).get("credits")
+    if reported is not None:
+        return float(reported)
+    pages = (result.get("metadata") or {}).get("pages") or []
+    return sum(CREDITS_PER_PAGE["cost_effective"] if page.get("cost_optimized") else CREDITS_PER_PAGE[tier] for page in pages)
+
+
+def api_key() -> str | None:
+    """The EU key when there is one: a key only works in the region it was created in (EU_BASE_URL is EU)."""
+    return os.environ.get("LLAMA_CLOUD_API_KEY_EU") or os.environ.get("LLAMA_CLOUD_API_KEY") or None
+
+
 def request_config(pages: list[int], languages: list[str], tier: str) -> dict[str, Any]:
     processing: dict[str, Any] = {"ocr_parameters": {"languages": languages}}
     if tier in AGENTIC_TIERS:
         processing["cost_optimizer"] = {"enable": True}
     return {
         "tier": tier,
-        "version": VERSION,
+        "version": VERSIONS[tier],
         "page_ranges": {"target_pages": ",".join(str(page) for page in pages)},
         "processing_options": processing,
         "output_options": {"extract_printed_page_number": True},
@@ -130,11 +150,11 @@ def pages_from_result(result: dict[str, Any], tier: str) -> dict[int, dict[str, 
 class LlamaCloudClient:
     """Upload, parse, then delete both the job and the file.  Nothing is left behind on LlamaCloud."""
 
-    def __init__(self, sdk: Any = None, base_url: str = EU_BASE_URL, api_key: str | None = None) -> None:
+    def __init__(self, sdk: Any = None, base_url: str = EU_BASE_URL, key: str | None = None) -> None:
         if sdk is None:
             from llama_cloud import LlamaCloud
 
-            sdk = LlamaCloud(api_key=api_key or os.environ.get("LLAMA_CLOUD_API_KEY"), base_url=base_url)
+            sdk = LlamaCloud(api_key=key or api_key(), base_url=base_url)
         self._sdk = sdk
 
     def parse_file(self, pdf: Path, config: dict[str, Any]) -> dict[str, Any]:
@@ -195,7 +215,7 @@ class LlamaParseEngine:
                 raise RuntimeError(f"LlamaParse credit budget of {self._max_credits} reached; nothing more was sent")
             result = self._client.parse_file(pdf, config)
             saved.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-            self._spend(cache, float(((result.get("job") or {}).get("usage") or {}).get("credits") or 0.0))
+            self._spend(cache, credits_used(result, tier))
         read = pages_from_result(result, tier)
         return {page: read.get(page, Failure("LlamaParse returned nothing for this page")) for page in pages}
 
@@ -206,9 +226,14 @@ class LlamaParseEngine:
             wanted = pages if pages is not None else list(range(1, doc.page_count + 1))
             languages = languages_for("".join(page.get_text() for page in doc))
             read = self._run(pdf, wanted, languages, self._tier, cache)
+            warnings = []
             low = [n for n, page in read.items() if isinstance(page, Failure) or page["confidence"] < self._bar]
             if low and self._tier != STRONGEST:
-                again = self._run(pdf, low, languages, STRONGEST, cache)
+                try:
+                    again = self._run(pdf, low, languages, STRONGEST, cache)
+                except Exception as error:  # a second look that fails must not cost the first reading
+                    warnings.append(f"llamaparse_escalation_failed: {type(error).__name__}: {error}")
+                    again = {n: Failure("escalation failed") for n in low}
                 for n in low:
                     first, second = read[n], again[n]
                     if not isinstance(second, Failure) and (isinstance(first, Failure) or second["confidence"] > first["confidence"]):
@@ -227,4 +252,6 @@ class LlamaParseEngine:
                     _unread_page(page) if item is None else _failed_page(page, item.reason) if isinstance(item, Failure) else item
                 )
             pdf_metadata = dict(doc.metadata or {})
-        return assemble(pdf, document_pages, pdf_metadata, self.name)
+        result = assemble(pdf, document_pages, pdf_metadata, self.name)
+        result["document"]["warnings"].extend(warnings)
+        return result

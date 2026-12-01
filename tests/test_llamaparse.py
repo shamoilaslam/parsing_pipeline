@@ -7,7 +7,7 @@ import pytest
 
 from docintel.engines.llamaparse import (
     EU_BASE_URL,
-    VERSION,
+    VERSIONS,
     LlamaCloudClient,
     LlamaParseEngine,
     languages_for,
@@ -55,7 +55,7 @@ ITEMS = [
 
 def test_the_request_names_the_pages_languages_tier_and_a_pinned_version_and_disables_caching():
     config = request_config([2, 5, 6], ["en", "ur"], "agentic")
-    assert config["tier"] == "agentic" and config["version"] == VERSION and VERSION != "latest"
+    assert config["tier"] == "agentic" and config["version"] == VERSIONS["agentic"]
     assert config["page_ranges"] == {"target_pages": "2,5,6"}
     assert config["processing_options"]["ocr_parameters"] == {"languages": ["en", "ur"]}
     assert config["processing_options"]["cost_optimizer"] == {"enable": True}
@@ -170,6 +170,27 @@ def test_a_low_confidence_page_is_read_again_by_the_strongest_tier_and_the_bette
     assert out["pages"][1]["blocks"][0]["text"] == "Clear text." and out["pages"][1]["blocks"][0]["source"] == "llamaparse-agentic_plus"
 
 
+def test_each_tier_is_pinned_to_a_version_that_tier_accepts():
+    # LlamaParse rejects a version a tier does not offer (422); agentic_plus does not offer 2026-07-24.
+    assert request_config([1], ["en"], "agentic")["version"] == VERSIONS["agentic"]
+    assert request_config([1], ["en"], "agentic_plus")["version"] == VERSIONS["agentic_plus"]
+    assert "latest" not in VERSIONS.values()
+
+
+def test_if_the_second_reading_fails_the_first_is_kept_and_the_document_still_parses(tmp_path):
+    class PlusRejected(FakeClient):
+        def parse_file(self, pdf, config):
+            if config["tier"] == "agentic_plus":
+                self.calls.append(config)
+                raise RuntimeError("422 invalid tier/version")
+            return super().parse_file(pdf, config)
+
+    client = PlusRejected({1: (ITEMS, 0.95), 2: (ITEMS, 0.3)})
+    out = LlamaParseEngine(client).parse(two_page_pdf(tmp_path / "a.pdf"), tmp_path / "out")
+    assert out["pages"][1]["blocks"][0]["source"] == "llamaparse-agentic"
+    assert any("llamaparse_escalation_failed: RuntimeError: 422 invalid tier/version" in w for w in out["document"]["warnings"])
+
+
 def test_a_failed_page_goes_to_the_backup_vision_model_and_is_marked_as_such(tmp_path):
     client = FakeClient({1: (ITEMS, 0.95), 2: None}, plus_answers={2: None})
     backup = lambda image_png: ("Text the backup model read.", "gemini")
@@ -233,3 +254,46 @@ def test_the_client_uploads_parses_and_then_deletes_both_the_job_and_the_file(tm
 
 def test_the_default_client_talks_to_the_eu_region():
     assert EU_BASE_URL == "https://api.cloud.eu.llamaindex.ai"
+
+
+def test_the_eu_key_is_preferred_and_either_name_turns_the_cloud_on(monkeypatch):
+    from docintel.engines.llamaparse import api_key
+
+    monkeypatch.setenv("LLAMA_CLOUD_API_KEY", "na-key")
+    monkeypatch.setenv("LLAMA_CLOUD_API_KEY_EU", "eu-key")
+    assert api_key() == "eu-key"
+    monkeypatch.delenv("LLAMA_CLOUD_API_KEY_EU")
+    assert api_key() == "na-key"
+    monkeypatch.delenv("LLAMA_CLOUD_API_KEY")
+    assert api_key() is None
+
+
+# --- a real LlamaParse response (synthetic casefile X01, page 2, EU, agentic, 2026-12) ---------------------------
+
+
+def real_result():
+    from pathlib import Path
+
+    return json.loads((Path(__file__).parent / "fixtures" / "llamaparse_x01_p2.json").read_text(encoding="utf-8"))
+
+
+def test_a_real_response_maps_to_blocks_with_its_table_rows_heading_and_footer():
+    [page] = pages_from_result(real_result(), "agentic").values()
+    types = [block["type"] for block in page["blocks"]]
+    assert types.count("heading") == 2 and types.count("table") == 1 and types[-1] == "footer"
+    [table] = [b for b in page["blocks"] if b["type"] == "table"]
+    assert table["rows"][1] == ["Balochistan Development Authority", "50%"]
+    assert any(b["text"].startswith("4.3 The Manager shall maintain separate and proper books") for b in page["blocks"])
+    assert page["printed_page_number"] == "2" and page["confidence"] == 0.8
+    x0, y0, x1, y1 = page["blocks"][0]["bbox"]
+    assert 0 < x0 < x1 <= page["width"] and 0 < y0 < y1 <= page["height"]
+
+
+def test_when_llamaparse_reports_no_credits_they_are_estimated_from_the_published_rates():
+    from docintel.engines.llamaparse import credits_used
+
+    real = real_result()
+    assert real["job"]["usage"] is None
+    assert credits_used(real, "agentic") == 3.0  # the page was cost-optimised down to cost_effective
+    reported = {**real, "job": {**real["job"], "usage": {"credits": 12.5}}}
+    assert credits_used(reported, "agentic") == 12.5

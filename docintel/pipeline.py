@@ -39,6 +39,7 @@ from docintel.engines.local import NativeEngine, OcrEngine
 from docintel.engines.native import write_result
 from docintel.engines.llamaparse import LlamaCloudClient, LlamaParseEngine
 from docintel.engines.nemotron_engine import NemotronEngine, live_transport, log_transport
+from docintel.engines.llamaparse import api_key as llamaparse_key
 from docintel.engines.urdu_vision import load_dotenv
 from docintel.engines.vlm_backup import backup_chain
 from docintel.engines.nemotron_gpu import page_reader
@@ -315,7 +316,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=1, help="parse this many documents in parallel; documents are independent, so this scales close to linearly")
     args = parser.parse_args()
     load_dotenv()
-    cloud = args.policy == "third_party" and args.engine in ("auto", "llamaparse") and bool(os.environ.get("LLAMA_CLOUD_API_KEY"))
+    cloud = args.policy == "third_party" and args.engine in ("auto", "llamaparse") and bool(llamaparse_key())
     if args.engine == "llamaparse" and not cloud:
         parser.error("--engine llamaparse needs LLAMA_CLOUD_API_KEY and --policy third_party")
     if args.nemotron_model:

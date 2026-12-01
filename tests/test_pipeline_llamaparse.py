@@ -63,6 +63,7 @@ def test_a_local_policy_sends_nothing_even_with_a_key(tmp_path, monkeypatch):
 
 def test_without_a_key_the_local_path_is_used(tmp_path, monkeypatch):
     monkeypatch.delenv("LLAMA_CLOUD_API_KEY", raising=False)
+    monkeypatch.delenv("LLAMA_CLOUD_API_KEY_EU", raising=False)
     monkeypatch.setattr(pipeline, "load_dotenv", lambda *args, **kwargs: None)  # no .env on this machine either
     monkeypatch.setattr(pipeline, "LlamaCloudClient", lambda: (_ for _ in ()).throw(AssertionError("no key, no cloud")))
     written = _run(monkeypatch, tmp_path)

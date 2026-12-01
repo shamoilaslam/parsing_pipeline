@@ -25,6 +25,7 @@ from docintel.akn.build import write_akn
 from docintel.facts import write_folder
 from docintel.engines.nemotron_gpu import default_model
 from docintel.engines.urdu_local import hf_reader
+from docintel.engines.llamaparse import api_key as llamaparse_key
 from docintel.engines.urdu_vision import load_dotenv
 from docintel.ingest import normalize_folder
 from docintel.understand.retract import retract_non_court
@@ -74,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--clean", action="store_true", help="when done, delete the working files (page renders, conversions, timings, Urdu queues); outputs stay")
     args = parser.parse_args(argv)
     load_dotenv()
-    cloud = args.policy == "third_party" and bool(os.environ.get("LLAMA_CLOUD_API_KEY"))
+    cloud = args.policy == "third_party" and bool(llamaparse_key())
     if not args.folder.is_dir():
         parser.error(f"{args.folder} is not a folder")
     out = args.out or args.folder.with_name(f"{args.folder.name}_parsed")
