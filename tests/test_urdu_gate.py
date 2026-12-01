@@ -77,43 +77,6 @@ def test_a_provider_that_cannot_read_a_crop_passes_it_on_and_the_run_finishes(tm
     assert {"provider": "gemini", "error": "no Urdu text for p1_b0"} in summary["provider_errors"]
 
 
-def test_urdu_crops_go_to_the_eu_region_agentic_urdu_first_uncached_and_are_deleted_after(tmp_path, monkeypatch):
-    import io
-    import json as jsonlib
-
-    from docintel.engines import urdu_vision
-
-    monkeypatch.setenv("LLAMA_CLOUD_API_KEY_EU", "eu-key")
-    monkeypatch.delenv("LLAMAPARSE_BASE_URL", raising=False)
-    seen = []
-
-    class Reply(io.BytesIO):
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            return False
-
-    def fake_urlopen(request, timeout=0):
-        seen.append((request.get_method(), request.full_url, request.data))
-        if request.full_url.endswith("/api/v1/beta/files"):
-            return Reply(jsonlib.dumps({"id": "file1"}).encode())
-        if request.full_url.endswith("/api/v2/parse"):
-            return Reply(jsonlib.dumps({"id": "job1"}).encode())
-        if request.get_method() == "GET":
-            return Reply(jsonlib.dumps({"job": {"status": "COMPLETED"}, "markdown": "جو جائیداد"}).encode())
-        return Reply(b"{}")
-
-    monkeypatch.setattr(urdu_vision, "urlopen", fake_urlopen)
-    image = tmp_path / "crop.png"
-    image.write_bytes(b"png")
-    [result] = urdu_vision.LlamaParseVision(tmp_path).complete([{"id": "p1_b0", "image": str(image)}])
-    assert result["text"] == "جو جائیداد"
-    assert all(url.startswith("https://api.cloud.eu.llamaindex.ai/") for _, url, _ in seen)
-    body = seen[1][2].decode("utf-8")
-    assert '"disable_cache": true' in body and '"tier": "agentic"' in body and '"latest"' not in body and '["ur", "en"]' in body and '"file1"' in body
-    assert ("DELETE", "https://api.cloud.eu.llamaindex.ai/api/v2/parse/job1") in [(m, u) for m, u, _ in seen]
-    assert ("DELETE", "https://api.cloud.eu.llamaindex.ai/api/v1/beta/files/file1") in [(m, u) for m, u, _ in seen]
 def test_urdu_already_read_by_llamaparse_or_a_backup_model_is_not_sent_again(tmp_path):
     pdf, prediction = case(tmp_path, ["جو جائیداد", "وصولی"])
     data = json.loads(prediction.read_text(encoding="utf-8"))
@@ -122,3 +85,25 @@ def test_urdu_already_read_by_llamaparse_or_a_backup_model_is_not_sent_again(tmp
     prediction.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     manifest = json.loads(prepare_queue(pdf, prediction, tmp_path / "out", ceiling="third_party").read_text(encoding="utf-8"))
     assert manifest["tasks"] == []
+
+
+def test_the_urdu_llamaparse_route_uses_the_eu_client_that_deletes_what_it_sends(tmp_path, monkeypatch):
+    from docintel.engines import urdu_vision
+
+    calls = []
+
+    class Client:
+        def parse_file(self, path, config):
+            calls.append(config)
+            return {"items": {"pages": [{"page_number": 1, "success": True, "page_width": 100, "page_height": 50,
+                                         "items": [{"type": "text", "value": "جو جائیداد", "bbox": [{"x": 1, "y": 1, "w": 90, "h": 20}]}]}]},
+                    "metadata": {"pages": [{"page_number": 1, "confidence": 0.9}]}}
+
+    monkeypatch.setattr(urdu_vision, "LlamaCloudClient", lambda: Client())
+    monkeypatch.setattr(urdu_vision, "llamaparse_key", lambda: "key")
+    image = tmp_path / "crop.png"
+    image.write_bytes(b"png")
+    [result] = urdu_vision.LlamaParseVision(tmp_path).complete([{"id": "p1_b0", "image": str(image)}])
+    assert result["text"] == "جو جائیداد" and result["provider"] == "llamaparse"
+    assert calls[0]["disable_cache"] is True and calls[0]["version"] != "latest"
+    assert calls[0]["processing_options"]["ocr_parameters"]["languages"][0] == "ur"
