@@ -39,7 +39,8 @@ from docintel.escalation import may_send
 
 DEFAULT_GEMINI_MODEL = "gemini-3.6-flash"
 DEFAULT_OPENROUTER_MODEL = "openrouter/free"
-DEFAULT_LLAMA_BASE = "https://api.cloud.llamaindex.ai"
+DEFAULT_LLAMA_BASE = "https://api.cloud.eu.llamaindex.ai"  # EU only; an EU key does not work elsewhere
+LLAMA_VERSION = "2026-07-24"  # pinned for agentic: the same crop gives the same reading
 
 
 class ProviderLimit(RuntimeError):
@@ -252,11 +253,12 @@ class OpenRouterVision:
         return _validate_items(_parse_model_json(_response_text(payload)), tasks, self.name, self.model)
 
 
-def _multipart(file_path: Path, configuration: dict[str, Any]) -> tuple[bytes, str]:
+def _multipart(file_path: Path, fields: dict[str, str]) -> tuple[bytes, str]:
     boundary = "----Specter" + uuid.uuid4().hex
     chunks = []
     chunks.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_path.name}\"\r\nContent-Type: image/png\r\n\r\n".encode() + file_path.read_bytes() + b"\r\n")
-    chunks.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"configuration\"\r\n\r\n{json.dumps(configuration)}\r\n".encode())
+    for name, value in fields.items():
+        chunks.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n".encode())
     chunks.append(f"--{boundary}--\r\n".encode())
     return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
 
@@ -265,41 +267,71 @@ class LlamaParseVision:
     name = "llamaparse"
 
     def __init__(self, quota_dir: Path):
-        self.key = os.getenv("LLAMA_CLOUD_API_KEY") or os.getenv("LLAMAPARSE_API_KEY")
+        self.key = os.getenv("LLAMA_CLOUD_API_KEY_EU") or os.getenv("LLAMA_CLOUD_API_KEY") or os.getenv("LLAMAPARSE_API_KEY")
         self.base = os.getenv("LLAMAPARSE_BASE_URL", DEFAULT_LLAMA_BASE).rstrip("/")
         self.quota = Quota("llamaparse", quota_dir / "llamaparse_quota.json", int(os.getenv("LLAMAPARSE_MAX_REQUESTS_PER_DAY", "2")), float(os.getenv("LLAMAPARSE_MIN_INTERVAL_SECONDS", "5.0")))
+
+    def _upload(self, image: Path) -> str:
+        body, content_type = _multipart(image, {"purpose": "parse"})
+        request = Request(f"{self.base}/api/v1/beta/files", data=body, headers={"Authorization": f"Bearer {self.key}", "Content-Type": content_type}, method="POST")
+        try:
+            with urlopen(request, timeout=120) as response:
+                file_id = json.loads(response.read().decode("utf-8")).get("id")
+        except HTTPError as exc:
+            if exc.code in {403, 408, 429, 500, 502, 503, 504, 529}:
+                raise ProviderLimit(f"llamaparse status {exc.code}") from exc
+            raise ProviderError(f"llamaparse status {exc.code}") from exc
+        if not file_id:
+            raise ProviderError("llamaparse upload did not return a file id")
+        return file_id
 
     def complete(self, tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not self.key:
             raise ProviderLimit("LLAMA_CLOUD_API_KEY is not configured")
+        headers = {"Authorization": f"Bearer {self.key}"}
         results = []
         for task in tasks:
             self.quota.reserve()
-            body, content_type = _multipart(Path(task["image"]), {"tier": "fast", "version": "latest"})
-            request = Request(f"{self.base}/api/v2/parse/upload", data=body, headers={"Authorization": f"Bearer {self.key}", "Content-Type": content_type}, method="POST")
-            try:
-                with urlopen(request, timeout=120) as response:
-                    job = json.loads(response.read().decode("utf-8"))
-            except HTTPError as exc:
-                if exc.code in {403, 408, 429, 500, 502, 503, 504, 529}:
-                    raise ProviderLimit(f"llamaparse status {exc.code}") from exc
-                raise ProviderError(f"llamaparse status {exc.code}") from exc
-            job_id = job.get("id")
-            if not job_id:
-                raise ProviderError("llamaparse upload did not return a job id")
-            deadline = time.time() + 300
-            result = {}
-            while time.time() < deadline:
-                result = _get_json(f"{self.base}/api/v2/parse/{job_id}?{urlencode({'expand': 'markdown'})}", {"Authorization": f"Bearer {self.key}"})
-                status = str(result.get("job", {}).get("status", result.get("status", ""))).upper()
-                if status in {"COMPLETED", "FAILED", "CANCELLED"}:
-                    break
-                time.sleep(5)
+            file_id = self._upload(Path(task["image"]))
+            job_id = None
+            result: dict[str, Any] = {}
+            try:  # nothing sent is left behind: the job, then the uploaded crop
+                job_id = _json_request(f"{self.base}/api/v2/parse", {**LLAMA_CONFIG, "file_id": file_id}, headers).get("id")
+                if not job_id:
+                    raise ProviderError("llamaparse did not return a job id")
+                deadline = time.time() + 300
+                while time.time() < deadline:
+                    result = _get_json(f"{self.base}/api/v2/parse/{job_id}?{urlencode({'expand': 'markdown'})}", headers)
+                    status = str(result.get("job", {}).get("status", result.get("status", ""))).upper()
+                    if status in {"COMPLETED", "FAILED", "CANCELLED"}:
+                        break
+                    time.sleep(5)
+            finally:
+                if job_id:
+                    _delete(f"{self.base}/api/v2/parse/{job_id}", self.key)
+                _delete(f"{self.base}/api/v1/beta/files/{file_id}", self.key)
             text = _extract_llama_text(result)
             if not text or not any(_is_rtl(char) for char in text):
                 raise ProviderError(f"llamaparse returned no Urdu text for {task['id']}")
-            results.append({"id": task["id"], "text": text.strip(), "confidence": 0.70, "provider": self.name, "model": "fast", "status": "accepted"})
+            results.append({"id": task["id"], "text": text.strip(), "confidence": 0.70, "provider": self.name, "model": "agentic", "status": "accepted"})
         return results
+
+
+# Agentic reads Urdu best; Urdu is named first; no result cache is kept on their side.
+LLAMA_CONFIG = {
+    "tier": "agentic",
+    "version": LLAMA_VERSION,
+    "disable_cache": True,
+    "processing_options": {"ocr_parameters": {"languages": ["ur", "en"]}},
+}
+
+
+def _delete(url: str, key: str) -> None:
+    try:
+        with urlopen(Request(url, headers={"Authorization": f"Bearer {key}"}, method="DELETE"), timeout=60):
+            pass
+    except (HTTPError, URLError):
+        pass  # best effort; LlamaCloud also deletes inputs and outputs within 48 hours
 
 
 def _extract_llama_text(value: Any) -> str:
@@ -473,6 +505,10 @@ def run(pdf_path: Path, prediction_path: Path, output_dir: Path, mode: str = "au
                 next_pending.extend(batch)
                 next_pending.extend(pending[start + len(batch):])
                 break
+            except ProviderError as exc:  # this batch could not be read here: the next provider tries it, the run goes on
+                provider_errors.append({"provider": provider.name, "error": str(exc)})
+                next_pending.extend(batch)
+                continue
             results.extend(batch_results)
             accepted_ids = {item["id"] for item in batch_results}
             for task in batch:
