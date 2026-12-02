@@ -37,6 +37,7 @@ from docintel.schema.v2 import upgrade
 from docintel.engines.base import Engine
 from docintel.engines.local import NativeEngine, OcrEngine
 from docintel.engines.native import write_result
+from docintel.engines.cascade import CascadeEngine
 from docintel.engines.llamaparse import LlamaCloudClient, LlamaParseEngine
 from docintel.engines.nemotron_engine import NemotronEngine, live_transport, log_transport
 from docintel.engines.llamaparse import api_key as llamaparse_key
@@ -119,12 +120,14 @@ def model_reader(model: str):
 def _scan_engine(engine: str, out: Path, nemotron_work: Path | None, nemotron_model: str | None,
                  ocr: dict[str, object], cloud: bool = False, tier: str = "agentic",
                  max_credits: float | None = None) -> Engine:
-    """LlamaParse when the cloud is allowed; offline, Nemotron when it can run, else local OCR."""
-    if cloud:
-        return LlamaParseEngine(LlamaCloudClient(), tier=tier, backup=backup_chain(), max_credits=max_credits)
+    """Local first: Nemotron when it can run, with LlamaParse for the pages it cannot be trusted on when the
+    cloud is allowed.  Without a GPU model, LlamaParse when the cloud is allowed, else local OCR."""
+    second = LlamaParseEngine(LlamaCloudClient(), tier=tier, backup=backup_chain(), max_credits=max_credits) if cloud else None
     if nemotron_model:
         reader = model_reader(nemotron_model)
-        return NemotronEngine(live_transport(nemotron_work or out / "_nemotron", reader), mark_reader=reader)
+        return CascadeEngine(NemotronEngine(live_transport(nemotron_work or out / "_nemotron", reader), mark_reader=reader), second)
+    if second is not None:
+        return second
     if engine == "nemotron":
         if nemotron_work is None:
             raise ValueError("engine 'nemotron' needs nemotron_work (the folder holding the GPU session's raw.jsonl) "
@@ -167,7 +170,9 @@ def parse_pdf(pdf: Path, out: Path, engine: str = "auto", rtl_mode: str = "image
             result["document"].setdefault("warnings", []).append(f"{label}_failed: {reason}")
             selected = "scanned"
         else:
-            if isinstance(scan_engine, LlamaParseEngine):
+            if isinstance(scan_engine, CascadeEngine):
+                selected = "local_first" if scan_engine.policy == "third_party" else "nemotron"
+            elif isinstance(scan_engine, LlamaParseEngine):
                 selected = "llamaparse"
             elif isinstance(scan_engine, NemotronEngine):
                 selected = "nemotron"

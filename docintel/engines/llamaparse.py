@@ -219,12 +219,13 @@ class LlamaParseEngine:
         read = pages_from_result(result, tier)
         return {page: read.get(page, Failure("LlamaParse returned nothing for this page")) for page in pages}
 
-    def parse(self, pdf: Path, output_dir: Path | None, *, stem: str | None = None, pages: list[int] | None = None) -> dict[str, Any]:
+    def parse(self, pdf: Path, output_dir: Path | None, *, stem: str | None = None, pages: list[int] | None = None,
+              languages: list[str] | None = None) -> dict[str, Any]:
         with tempfile.TemporaryDirectory() as scratch, fitz.open(pdf) as doc:
             cache = (output_dir or Path(scratch)) / "_llamaparse"
             cache.mkdir(parents=True, exist_ok=True)
             wanted = pages if pages is not None else list(range(1, doc.page_count + 1))
-            languages = languages_for("".join(page.get_text() for page in doc))
+            languages = languages or languages_for("".join(page.get_text() for page in doc))
             read = self._run(pdf, wanted, languages, self._tier, cache)
             warnings = []
             low = [n for n, page in read.items() if isinstance(page, Failure) or page["confidence"] < self._bar]

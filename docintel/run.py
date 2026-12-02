@@ -54,8 +54,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 1), help="documents parsed in parallel")
     parser.add_argument("--engine", choices=["auto", "digital", "scanned", "nemotron", "llamaparse"], default="auto")
     parser.add_argument("--policy", choices=["third_party", "local"], default="third_party",
-                        help="third_party: pages that cannot be read locally go to LlamaParse (EU) when LLAMA_CLOUD_API_KEY is set; "
-                        "local: nothing leaves this machine (Nemotron with --nemotron-model, else local OCR)")
+                        help="third_party: Nemotron reads the scans where a GPU can run it, and Urdu, failed and suspect pages go to "
+                        "LlamaParse (EU) when LLAMA_CLOUD_API_KEY is set (with no GPU, every scan does); "
+                        "local: nothing leaves this machine (Nemotron, else local OCR; suspect pages are flagged)")
     parser.add_argument("--tier", choices=["cost_effective", "agentic", "agentic_plus"], default="agentic")
     parser.add_argument("--max-credits", type=float, help="stop sending to LlamaParse once this many credits are spent")
     parser.add_argument(
@@ -101,8 +102,8 @@ def main(argv: list[str] | None = None) -> int:
     ]
     if args.nemotron_work:
         argv += ["--nemotron-work", str(args.nemotron_work)]
-    # With the cloud on, scans go to LlamaParse; a GPU model is used only when named, or offline.
-    model = args.nemotron_model or (None if cloud else default_model())
+    # Local first: Nemotron reads the scans wherever a GPU can run it; the cloud only gets the pages it cannot be trusted on.
+    model = args.nemotron_model or default_model()
     if model:
         argv += ["--nemotron-model", model]
     saved = sys.argv
