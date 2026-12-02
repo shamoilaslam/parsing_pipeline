@@ -12,7 +12,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from docintel.akn.build import COURT_KINDS, names_a_court
+from docintel.akn.build import names_a_court
+from docintel.understand.doctype import is_court
 from docintel.parsed import documents
 
 SCALAR_FIELDS = (
@@ -44,7 +45,7 @@ def retract_non_court(parsed: Path, types: dict[str, dict[str, Any]]) -> list[st
         # order quoting a court) is no court document.  One with no court at all (a law-journal
         # reprint) is left as it is.
         guessed = not names_a_court(payload) and (payload["document"].get("metadata") or {}).get("court_id")
-        court = kind in COURT_KINDS and not guessed
+        court = is_court(types.get(stem, {})) and not guessed
         if kind == "unknown" or court or kind == "statute":
             continue
         _retract(payload["document"], kind)

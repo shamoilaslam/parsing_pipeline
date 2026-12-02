@@ -20,7 +20,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from docintel import pipeline, report
+from docintel import pipeline, preflight, report
 from docintel.agent.brain import GeminiBrain
 from docintel.akn.build import write_akn
 from docintel.facts import write_folder
@@ -82,6 +82,16 @@ def main(argv: list[str] | None = None) -> int:
     if not args.folder.is_dir():
         parser.error(f"{args.folder} is not a folder")
     out = args.out or args.folder.with_name(f"{args.folder.name}_parsed")
+
+    if args.policy == "third_party":  # a refused key stops the run here, before any page is read
+        checks = preflight.check(dict(os.environ), preflight.http_get)
+        for row in checks:
+            print(f"preflight {row['provider']}: {row['status']}" + (f" ({row['detail']})" if row.get("detail") else ""))
+        if (refused := preflight.failures(checks)):
+            print("stopped: " + ", ".join(row["provider"] for row in refused) + " refused its key; fix it or run with --policy local", file=sys.stderr)
+            raise SystemExit(2)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "preflight.json").write_text(json.dumps(checks, indent=2), encoding="utf-8")
 
     normalized, ingest_failures = normalize_folder(args.folder, out / "_normalized")
     argv = [

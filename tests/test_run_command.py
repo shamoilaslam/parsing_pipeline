@@ -29,7 +29,7 @@ def run(monkeypatch, *argv):
 def test_pointing_at_a_folder_writes_a_parsed_folder_beside_it(corpus, monkeypatch):
     assert run(monkeypatch, corpus) == 0
     parsed = corpus.parent / "judgments_parsed"
-    expected = ["a.json", "b.json", "document_types.json", "manifest.json", "report.json"]
+    expected = ["a.json", "b.json", "document_types.json", "manifest.json", "preflight.json", "report.json"]
     assert sorted(path.name for path in parsed.glob("*.json")) == expected
     assert sorted(path.name for path in (parsed / "metadata").glob("*.json")) == ["a.json", "b.json"]
     assert json.loads((parsed / "manifest.json").read_text(encoding="utf-8"))["parsed"] == 2

@@ -3,7 +3,7 @@
 import json
 
 from docintel.understand.classify import Classification, classify
-from docintel.understand.doctype import court_document, decide, intake_kind
+from docintel.understand.doctype import court_document, decide, intake_kind, is_court
 
 PLEADING = [{"page_number": 1, "blocks": [
     {"id": "b0", "text": "IN THE SUPREME COURT OF PAKISTAN", "bbox": [0, 0, 1, 1]},
@@ -26,17 +26,17 @@ def text(pages):
     return "\n".join(block["text"] for page in pages for block in page["blocks"])
 
 
-def test_a_verified_model_answer_wins_over_the_rules_and_the_disagreement_is_flagged():
+def test_a_verified_model_answer_wins_over_the_rules_and_a_disagreement_about_the_court_is_flagged():
     rules = classify(text(PLEADING))
     assert rules.kind == "judgment"  # what the keyword rules said about the casefile's X22
-    result = decide(PLEADING, rules, Brain({"kind": "pleading", "kind_quote": "CIVIL PETITION FOR LEAVE TO APPEAL"}))
-    assert result["kind"] == "pleading" and result["source"] == "model"
+    result = decide(PLEADING, rules, Brain({"kind": "pleading", "court_decision": False, "kind_quote": "CIVIL PETITION FOR LEAVE TO APPEAL"}))
+    assert result["kind"] == "pleading" and result["source"] == "model" and result["court_decision"] is False
     assert result["rules_kind"] == "judgment" and result["needs_review"] is True
     assert result["evidence"]["text"] == "CIVIL PETITION FOR LEAVE TO APPEAL" and result["evidence"]["page"] == 1
 
 
 def test_model_and_rules_agreeing_is_the_most_trusted_answer():
-    result = decide(LETTER, classify(text(LETTER)), Brain({"kind": "letter", "kind_quote": "Dear Sir"}))
+    result = decide(LETTER, classify(text(LETTER)), Brain({"kind": "letter", "court_decision": False, "kind_quote": "Dear Sir"}))
     assert (result["kind"], result["source"], result["needs_review"]) == ("letter", "model+rules", False)
     assert result["confidence"] > 0.9
 
@@ -44,16 +44,24 @@ def test_model_and_rules_agreeing_is_the_most_trusted_answer():
 def test_a_quote_that_is_not_in_the_document_is_rejected_and_the_rules_answer_stands_for_review():
     result = decide(PLEADING, classify(text(PLEADING)), Brain({"kind": "witness_statement", "kind_quote": "WITNESS STATEMENT OF JOHN"}))
     assert result["kind"] == "judgment" and result["source"] == "rules" and result["needs_review"] is True
-    assert result["rejected"] == {"kind": "witness_statement", "quote": "WITNESS STATEMENT OF JOHN"}
+    assert result["rejected"] == {"kind": "witness statement", "quote": "WITNESS STATEMENT OF JOHN"}
 
 
-def test_a_kind_outside_the_list_is_not_taken():
-    result = decide(LETTER, classify(text(LETTER)), Brain({"kind": "love_letter", "kind_quote": "Dear Sir"}))
-    assert result["source"] == "rules" and result["kind"] == "letter"
+def test_the_model_may_name_a_kind_no_list_has_as_long_as_it_quotes_its_proof():
+    notice = [{"page_number": 1, "blocks": [{"id": "b0", "text": "SALE DEED\nThis deed of sale is made between the vendor and the vendee.", "bbox": [0, 0, 1, 1]}]}]
+    result = decide(notice, classify(text(notice)), Brain({"kind": "Sale Deed", "court_decision": False, "kind_quote": "This deed of sale is made"}))
+    assert result["kind"] == "sale deed" and result["source"] == "model" and result["needs_review"] is False
+    assert result["evidence"]["text"] == "This deed of sale is made"
+
+
+def test_a_label_that_is_not_a_document_kind_is_not_taken():
+    for label in ("", "   ", None, 7, "x" * 200):
+        result = decide(LETTER, classify(text(LETTER)), Brain({"kind": label, "court_decision": False, "kind_quote": "Dear Sir"}))
+        assert result["source"] == "rules" and result["kind"] == "letter"
 
 
 def test_the_model_saying_other_is_kept_as_other_not_overruled_by_a_keyword():
-    result = decide(PLEADING, classify(text(PLEADING)), Brain({"kind": "other", "kind_quote": None}))
+    result = decide(PLEADING, classify(text(PLEADING)), Brain({"kind": "other", "court_decision": False, "kind_quote": None}))
     assert result["kind"] == "other" and result["needs_review"] is True and result["rules_kind"] == "judgment"
 
 
@@ -62,7 +70,8 @@ def test_without_a_model_a_weak_rules_answer_is_marked_for_review():
     result = decide(PLEADING, weak, None)
     assert result["source"] == "rules" and result["kind"] == "judgment" and result["needs_review"] is True
     sure = decide(LETTER, Classification("letter", 0.875, ("title:salutation",)), None)
-    assert sure["needs_review"] is False
+    assert sure["needs_review"] is True  # keywords alone are never trusted: they only ever fit documents someone has already seen
+    assert sure["court_decision"] is False
 
 
 def test_an_unusable_model_answer_falls_back_to_the_rules():
@@ -70,10 +79,11 @@ def test_an_unusable_model_answer_falls_back_to_the_rules():
     assert result["source"] == "rules" and result["kind"] == "letter"
 
 
-def test_the_prompt_offers_only_the_closed_list_and_asks_for_a_copied_quote():
-    brain = Brain({"kind": "letter", "kind_quote": "Dear Sir"})
+def test_the_prompt_gives_examples_not_a_closed_list_and_asks_for_a_copied_quote():
+    brain = Brain({"kind": "letter", "court_decision": False, "kind_quote": "Dear Sir"})
     decide(LETTER, classify(text(LETTER)), brain)
     assert "pleading" in brain.prompts[0] and "other" in brain.prompts[0] and "copied exactly" in brain.prompts[0]
+    assert "any other kind" in brain.prompts[0] and "court_decision" in brain.prompts[0]
     assert "Dear Sir, we refer to the lease." in brain.prompts[0]
 
 
@@ -83,10 +93,15 @@ def test_the_intake_type_of_the_original_decides_without_a_guess():
     assert intake_kind("brief.docx") is None and intake_kind(None) is None
 
 
-def test_only_a_court_kind_nobody_doubts_gets_court_outputs():
-    assert court_document({"kind": "judgment", "needs_review": False})
-    assert not court_document({"kind": "judgment", "needs_review": True})
-    assert not court_document({"kind": "pleading", "needs_review": False})
+def test_only_a_court_decision_nobody_doubts_gets_court_outputs():
+    assert court_document({"kind": "order sheet", "court_decision": True, "needs_review": False})
+    assert not court_document({"kind": "judgment", "court_decision": True, "needs_review": True})
+    assert not court_document({"kind": "plaint", "court_decision": False, "needs_review": False})
+    assert court_document({"kind": "judgment", "needs_review": False})  # an entry from before the flag
+    assert is_court({"kind": "order sheet", "court_decision": True, "needs_review": True})
+    sure = {"kind": "judgment", "court_decision": True, "needs_review": True, "source": "rules"}
+    assert court_document({**sure, "confidence": 0.9}) and not court_document({**sure, "confidence": 0.5})  # no model: sure rules keep the research layer's judgments
+    assert not court_document({**sure, "confidence": 0.9, "source": "model"})
 
 
 def test_classify_folder_uses_the_model_and_the_intake_hints(tmp_path):
@@ -94,10 +109,11 @@ def test_classify_folder_uses_the_model_and_the_intake_hints(tmp_path):
 
     for stem, pages in (("x22", PLEADING), ("mail", LETTER)):
         (tmp_path / f"{stem}.json").write_text(json.dumps({"document": {"source_file": f"{stem}.pdf"}, "pages": pages}), encoding="utf-8")
-    types = classify_folder(tmp_path, brain=Brain({"kind": "pleading", "kind_quote": "CIVIL PETITION FOR LEAVE TO APPEAL"}),
+    types = classify_folder(tmp_path, brain=Brain({"kind": "pleading", "court_decision": False, "kind_quote": "CIVIL PETITION FOR LEAVE TO APPEAL"}),
                             hints={"mail": "email"})
     assert types["x22"]["kind"] == "pleading" and types["x22"]["documents"][0]["source"] == "model"
     assert types["mail"]["kind"] == "email" and types["mail"]["source"] == "intake" and types["mail"]["needs_review"] is False
+    assert types["x22"]["court_decision"] is False and types["mail"]["court_decision"] is False
 
 
 def test_the_gemini_brain_sends_the_key_in_a_header_and_reads_the_json_reply(monkeypatch):

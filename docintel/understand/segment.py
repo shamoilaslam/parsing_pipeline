@@ -83,7 +83,7 @@ def classify_folder(parsed: Path, brain: Any = None, hints: dict[str, str] | Non
     for stem, document in documents(parsed):
         if hints and stem in hints:
             entry = {"kind": hints[stem], "confidence": 1.0, "reasons": ["intake:original_type"], "source": "intake",
-                     "needs_review": False, "evidence": None}
+                     "needs_review": False, "evidence": None, "court_decision": False}
             types[stem] = {**entry, "documents": [{"first_page": 1, "last_page": len(document["pages"]), **entry}]}
             continue
         texts = [chr(10).join(block["text"] for block in page["blocks"]) for page in document["pages"]]
@@ -94,6 +94,6 @@ def classify_folder(parsed: Path, brain: Any = None, hints: dict[str, str] | Non
             rules = Classification(part.kind, part.confidence, part.reasons)
             parts.append({"first_page": part.first_page, "last_page": part.last_page, **decide(pages, rules, brain)})
         first = parts[0]
-        types[stem] = {key: first[key] for key in ("kind", "confidence", "reasons", "source", "needs_review", "evidence")}
+        types[stem] = {key: first[key] for key in ("kind", "court_decision", "confidence", "reasons", "source", "needs_review", "evidence")}
         types[stem]["documents"] = parts
     return types
