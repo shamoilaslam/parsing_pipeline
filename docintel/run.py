@@ -58,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="third_party: Nemotron reads the scans where a GPU can run it, and Urdu, failed and suspect pages go to "
                         "LlamaParse (EU) when LLAMA_CLOUD_API_KEY is set (with no GPU, every scan does); "
                         "local: nothing leaves this machine (Nemotron, else local OCR; suspect pages are flagged)")
+    parser.add_argument("--audit", type=float, default=0.1, help="share of pages nothing flagged that the second reader also reads, to measure how far the first can be trusted on this document set; 0 turns it off")
     parser.add_argument("--tier", choices=["cost_effective", "agentic", "agentic_plus"], default="agentic")
     parser.add_argument("--max-credits", type=float, help="stop sending to LlamaParse once this many credits are spent")
     parser.add_argument(
@@ -111,6 +112,8 @@ def main(argv: list[str] | None = None) -> int:
         "--tier",
         args.tier,
         *(["--max-credits", str(args.max_credits)] if args.max_credits is not None else []),
+        "--audit",
+        str(args.audit),
     ]
     if args.nemotron_work:
         argv += ["--nemotron-work", str(args.nemotron_work)]

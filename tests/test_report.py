@@ -84,3 +84,26 @@ class LoadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_the_report_says_how_far_the_first_reader_was_trusted_and_where_the_readers_disagreed():
+    def pages(*routes):
+        return {"pages": [{"page_number": n, "route": route} for n, route in enumerate(routes, 1)]}
+
+    clean = {"reader": "nemotron-parse", "sent_because": [], "flags": []}
+    docs = [
+        document("a.pdf", **pages({**clean, "audit": {"agreement": 100, "reader": "llamaparse-agentic"}}, clean,
+                                  {**clean, "sent_because": ["urdu"]})),
+        document("b.pdf", **pages({**clean, "audit": {"agreement": 60, "reader": "llamaparse-agentic"}, "flags": ["readers_disagree"]},
+                                  {**clean, "flags": ["second_reader_failed"]})),
+    ]
+    audit = summarise(docs)["audit"]
+    assert audit["pages"] == 5 and audit["audited"] == 2 and audit["mean_agreement"] == 80
+    assert audit["disagree"] == [{"name": "Writ Petition-1-2020/b.pdf", "page": 1, "agreement": 60}]
+    assert audit["sent_to_second_reader"] == 1 and audit["second_reader_failed"] == 1
+    text = render(summarise(docs))
+    assert "audit" in text and "readers disagree" in text.lower()
+
+
+def test_a_run_with_no_routes_has_an_empty_audit():
+    assert summarise([document()])["audit"]["pages"] == 0

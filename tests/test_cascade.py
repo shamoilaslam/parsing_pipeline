@@ -203,3 +203,52 @@ def test_a_coloured_stamp_is_not_unread_text_the_marks_pass_reads_it(tmp_path):
     read = page(1, "Article 3 ...")
     read["blocks"][0]["bbox"] = [70, 88, 545, 190]
     assert CascadeEngine(Local({1: read}), None).parse(path, tmp_path / "o")["pages"][0]["route"]["flags"] == []
+
+
+# The audit: a sample of pages nothing flagged is read by the second reader too, so how far the first reader can be
+# trusted is measured on this document, not assumed from the documents it was tuned on.
+
+TEXT = "The vendor agrees to sell and the vendee agrees to purchase the plot described in the schedule."
+
+
+def test_audit_is_off_unless_asked_for(tmp_path):
+    client, engine = cloud({})
+    CascadeEngine(Local({1: page(1, TEXT)}), engine, missing=nothing_missing).parse(pdf_with(tmp_path / "a.pdf", 1), tmp_path / "out")
+    assert client.calls == []
+
+
+def test_a_sample_of_clean_pages_is_read_again_and_agreement_is_recorded(tmp_path):
+    client, engine = cloud({1: TEXT, 3: TEXT})
+    local = Local({n: page(n, TEXT) for n in (1, 2, 3)})
+    out = CascadeEngine(local, engine, missing=nothing_missing, audit=0.5).parse(pdf_with(tmp_path / "a.pdf", 3), tmp_path / "out")
+    [call] = client.calls
+    assert call["page_ranges"]["target_pages"] == "1,3"  # every second page, starting at the first
+    assert out["pages"][0]["route"]["audit"]["agreement"] == 100 and out["pages"][0]["route"]["flags"] == []
+    assert "audit" not in out["pages"][1]["route"]
+    assert texts(out)[1] == [TEXT] and out["pages"][0]["route"]["reader"] == "nemotron-parse"  # the audit never replaces the reading
+
+
+def test_pages_that_disagree_are_flagged_and_keep_the_first_reading(tmp_path):
+    client, engine = cloud({1: "Entirely different words appear in this second reading of the page."})
+    out = CascadeEngine(Local({1: page(1, TEXT)}), engine, missing=nothing_missing, audit=1.0).parse(pdf_with(tmp_path / "a.pdf", 1), tmp_path / "out")
+    route = out["pages"][0]["route"]
+    assert route["flags"] == ["readers_disagree"] and route["audit"]["agreement"] < 90
+    assert texts(out)[1] == [TEXT]
+
+
+def test_an_audit_that_cannot_run_costs_only_the_audit(tmp_path):
+    client, engine = cloud({})
+
+    def down(pdf, config):
+        raise RuntimeError("down")
+
+    client.parse_file = down
+    out = CascadeEngine(Local({1: page(1, TEXT)}), engine, missing=nothing_missing, audit=1.0).parse(pdf_with(tmp_path / "a.pdf", 1), tmp_path / "out")
+    assert texts(out)[1] == [TEXT] and out["pages"][0]["route"]["flags"] == []
+    assert any(w.startswith("audit_failed") for w in out["document"]["warnings"])
+
+
+def test_a_page_already_sent_for_a_reason_is_not_audited_as_well(tmp_path):
+    client, engine = cloud({1: "Recovered text."})
+    CascadeEngine(Local({1: page(1, failed=True)}), engine, missing=nothing_missing, audit=1.0).parse(pdf_with(tmp_path / "a.pdf", 1), tmp_path / "out")
+    assert len(client.calls) == 1

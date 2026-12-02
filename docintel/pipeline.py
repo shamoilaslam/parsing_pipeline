@@ -119,13 +119,13 @@ def model_reader(model: str):
 
 def _scan_engine(engine: str, out: Path, nemotron_work: Path | None, nemotron_model: str | None,
                  ocr: dict[str, object], cloud: bool = False, tier: str = "agentic",
-                 max_credits: float | None = None) -> Engine:
+                 max_credits: float | None = None, audit: float = 0.0) -> Engine:
     """Local first: Nemotron when it can run, with LlamaParse for the pages it cannot be trusted on when the
     cloud is allowed.  Without a GPU model, LlamaParse when the cloud is allowed, else local OCR."""
     second = LlamaParseEngine(LlamaCloudClient(), tier=tier, backup=backup_chain(), max_credits=max_credits) if cloud else None
     if nemotron_model:
         reader = model_reader(nemotron_model)
-        return CascadeEngine(NemotronEngine(live_transport(nemotron_work or out / "_nemotron", reader), mark_reader=reader), second)
+        return CascadeEngine(NemotronEngine(live_transport(nemotron_work or out / "_nemotron", reader), mark_reader=reader), second, audit=audit)
     if second is not None:
         return second
     if engine == "nemotron":
@@ -140,7 +140,7 @@ def parse_pdf(pdf: Path, out: Path, engine: str = "auto", rtl_mode: str = "image
               preprocess_variant: str = "grayscale", retry_threshold: float = 0.45,
               stem: str | None = None, save_page_images: bool = False,
               nemotron_work: Path | None = None, nemotron_model: str | None = None, cloud: bool = False,
-              tier: str = "agentic", max_credits: float | None = None) -> dict[str, object]:
+              tier: str = "agentic", max_credits: float | None = None, audit: float = 0.0) -> dict[str, object]:
     """Route one PDF to the engine that can read it, per page where they differ.
 
     Pages with a readable text layer are read natively.  The other pages go to
@@ -155,7 +155,7 @@ def parse_pdf(pdf: Path, out: Path, engine: str = "auto", rtl_mode: str = "image
     else:
         ocr = dict(render_scale=render_scale, preprocess_variant=preprocess_variant,
                    retry_threshold=retry_threshold, save_page_images=save_page_images)
-        scan_engine = _scan_engine(engine, out, nemotron_work, nemotron_model, ocr, cloud, tier, max_credits)
+        scan_engine = _scan_engine(engine, out, nemotron_work, nemotron_model, ocr, cloud, tier, max_credits, audit)
         # Read only the pages that need it.  A mixed document's readable pages
         # are taken from the digital parse below, so OCR-ing them costs ~30s
         # each and the result is thrown away.
@@ -284,7 +284,7 @@ def _parse_one(job: tuple) -> tuple[dict[str, object] | None, dict[str, object] 
                            preprocess_variant=preprocess_variant, retry_threshold=retry_threshold,
                            stem=stem, save_page_images=page_images, nemotron_work=scan.get("work"),
                            nemotron_model=scan.get("model"), cloud=scan.get("cloud", False),
-                           tier=scan.get("tier", "agentic"), max_credits=scan.get("max_credits"))
+                           tier=scan.get("tier", "agentic"), max_credits=scan.get("max_credits"), audit=scan.get("audit", 0.0))
         for enricher in ENRICHERS:
             enricher.enrich(result, pdf)
         upgrade(result, pdf)
@@ -308,6 +308,7 @@ def main() -> None:
                         help="third_party: pages we cannot read go to LlamaParse (EU), if LLAMA_CLOUD_API_KEY is set; local: nothing leaves this machine")
     parser.add_argument("--tier", choices=["cost_effective", "agentic", "agentic_plus"], default="agentic", help="LlamaParse tier")
     parser.add_argument("--max-credits", type=float, help="stop sending to LlamaParse once this many credits are spent")
+    parser.add_argument("--audit", type=float, default=0.0, help="share of pages nothing flagged that LlamaParse also reads, to measure agreement (0.1 = every tenth page)")
     parser.add_argument("--nemotron-work", type=Path, help="folder holding the GPU session's raw.jsonl (for --engine nemotron), or where a live run keeps its model output")
     parser.add_argument("--nemotron-model", help="read scan pages with Nemotron Parse now, on this machine: a hub id or a local folder")
     parser.add_argument("--rtl-mode", choices=["raw", "image", "both"], default="image")
@@ -354,7 +355,7 @@ def main() -> None:
         jobs.append((pdf, args.out, args.engine, args.rtl_mode, args.render_scale,
                      args.preprocess_variant, args.retry_threshold, stem, args.page_images,
                      {"work": args.nemotron_work, "model": args.nemotron_model, "cloud": cloud, "tier": args.tier,
-                      "max_credits": args.max_credits}))
+                      "max_credits": args.max_credits, "audit": args.audit}))
 
     # Documents are independent, so the only shared state is the output folder
     # and each job writes files named after its own stem.  Collision and

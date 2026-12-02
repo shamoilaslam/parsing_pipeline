@@ -15,6 +15,7 @@ import json
 import re
 import tempfile
 import unicodedata
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -186,7 +187,23 @@ def _body_text(block: dict[str, Any]) -> str:
     return block.get("text", "")
 
 
-def _page(page: dict[str, Any], image: str | None, image_file: Path | None = None) -> dict[str, Any]:
+def _edge_key(text: str) -> str:
+    """A header or footer with its page number removed, so "Page 2" and "Page 3" are the same running line."""
+    return re.sub(r"\d+", "#", re.sub(r"\s+", " ", text)).strip().lower()
+
+
+def running_edges(pages: list[dict[str, Any]]) -> set[str]:
+    """Header and footer lines that recur on more than one page: the only ones that are not the document's own text.
+
+    Nemotron types a court's heading on page 1 as a header.  A line that appears once, or on a one-page
+    document with nothing to repeat against, is kept in the page text instead of dropped.
+    """
+    seen = Counter(key for page in pages for key in {_edge_key(block["text"]) for block in page.get("blocks") or []
+                                                      if block.get("type") in ("header", "footer") and block.get("text")})
+    return {key for key, count in seen.items() if count > 1}
+
+
+def _page(page: dict[str, Any], image: str | None, image_file: Path | None = None, running: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:
     extraction = page.get("extraction")
     out: dict[str, Any] = {
         "page": page["page_number"], "width": page["width"], "height": page["height"], "unit": "pt",
@@ -198,7 +215,13 @@ def _page(page: dict[str, Any], image: str | None, image_file: Path | None = Non
 
     ordered = sorted(page["blocks"], key=lambda block: block.get("reading_order", 0))
     edge = {kind: " ".join(block["text"] for block in ordered if block.get("type") == kind) for kind in ("header", "footer")}
-    body = [block for block in ordered if block.get("type") not in ("header", "footer")]
+    kept = {"header": "heading", "footer": "paragraph"}  # an edge line that is not running text is the page's own
+
+    def own(block: dict[str, Any]) -> bool:
+        return block.get("type") in kept and _edge_key(block.get("text", "")) not in running
+
+    body = [{**block, "type": kept[block["type"]]} if own(block) else block
+            for block in ordered if block.get("type") not in kept or own(block)]
     def from_ocr(block: dict[str, Any]) -> bool:
         return block["source"] not in TEXT_LAYER_SOURCES if block.get("source") else extraction != "digital"
 
@@ -268,13 +291,14 @@ def facts_file(result: dict[str, Any], *, pdf: Path | None = None, folder: Path 
                 name = f"pages/{page.number + 1:04d}.png"
                 page.get_pixmap(matrix=fitz.Matrix(PAGE_IMAGE_ZOOM, PAGE_IMAGE_ZOOM)).save(folder / name)
                 images[page.number + 1] = name
+    running = running_edges(result["pages"])
     return {
         "file": {"name": (document.get("source_name") or "").removesuffix(".pdf") if (email_meta or docx_meta) else document.get("source_name"),
                  "sha256": document.get("id"), "mime": _mime(email_meta, docx_meta),
                  "pages": len(result["pages"]), "parser": PARSER, "parser_version": __version__, "seconds": seconds},
         "metadata": {"email": {key: email_meta.get(key) for key in EMAIL_FIELDS} if email_meta else None, "docx": docx_meta or None},
         "pages": [
-            _page(page, images.get(page["page_number"]), folder / images[page["page_number"]] if page["page_number"] in images else None)
+            _page(page, images.get(page["page_number"]), folder / images[page["page_number"]] if page["page_number"] in images else None, running)
             for page in result["pages"]
         ],
     }

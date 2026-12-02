@@ -10,6 +10,11 @@ A page goes to the second reader (LlamaParse, with Gemini then OpenAI behind it)
 * ``repeated_line``: Nemotron has the same long line twice.  That is often real (a salutation in an e-mail
   chain, table rows), so it only asks for a second opinion.
 
+Those checks only look for failures somebody has already seen.  ``audit`` covers the rest: a sample of the
+pages nothing flagged is read by the second reader too, and the two readings are compared.  The audit never
+replaces a reading; it records the agreement on the page's route and flags a page where the readers
+disagree, so how far the first reader can be trusted is measured on the document in hand.
+
 The two readings are compared, never merged.  A reading that repeats a line more often than the other one
 has is not preferred: a duplicated line is the one thing a reader can add that is not on the page.  Each page
 records its reader, why it was sent and any flag.  With no second reader (``--policy local``) nothing is
@@ -26,6 +31,7 @@ from typing import Any, Callable
 import cv2
 import fitz
 import numpy as np
+from rapidfuzz import fuzz
 
 from docintel.engines.base import Policy
 from docintel.engines.nemotron_engine import assemble
@@ -34,6 +40,7 @@ from docintel.marks import find_handwriting, find_stamps, find_unaccounted
 URDU_SHARE = 0.3  # of a page's letters in Arabic script: an Urdu page
 MIN_REPEAT_CHARS = 25  # shorter lines (a heading, "Page 2", a table cell) repeat legitimately
 CHECK_ZOOM = 2.0
+AGREE = 90  # similarity (0-100) of two readings of a page below which the readers are said to disagree
 _ARABIC = re.compile(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")
 
 Missing = Callable[[np.ndarray, dict[str, Any]], bool]  # (page image in BGR, page) -> is something left unread
@@ -78,6 +85,15 @@ def unread_ink(image: np.ndarray, page: dict[str, Any]) -> bool:
     return bool(find_unaccounted(image, covered))
 
 
+def _words(page: dict[str, Any]) -> str:
+    return re.sub(r"[\W_]+", " ", " ".join(_lines(page)).lower()).strip()
+
+
+def agreement(first: dict[str, Any], second: dict[str, Any]) -> int:
+    """How alike two readings of a page are, 0-100, ignoring case, punctuation and layout."""
+    return round(fuzz.ratio(_words(first), _words(second)))
+
+
 def _image(page: fitz.Page) -> np.ndarray:
     pix = page.get_pixmap(matrix=fitz.Matrix(CHECK_ZOOM, CHECK_ZOOM))
     rgb = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w, pix.n)[:, :, :3]
@@ -89,8 +105,8 @@ def _route(reader: str, sent_because: list[str] | None = None, flags: list[str] 
 
 
 class CascadeEngine:
-    def __init__(self, local: Any, cloud: Any | None, *, missing: Missing = unread_ink) -> None:
-        self._local, self._cloud, self._missing = local, cloud, missing
+    def __init__(self, local: Any, cloud: Any | None, *, missing: Missing = unread_ink, audit: float = 0.0) -> None:
+        self._local, self._cloud, self._missing, self._audit = local, cloud, missing, audit
         self.policy: Policy = "third_party" if cloud is not None else "local"
         self._local_name = getattr(local, "name", "nemotron-parse")
         self.name = f"{self._local_name}+{getattr(cloud, 'name', 'none')}" if cloud is not None else self._local_name
@@ -126,6 +142,28 @@ class CascadeEngine:
                 result = self._cloud.parse(pdf, output_dir, stem=stem, pages=group, languages=languages)
                 second.update({p["page_number"]: p for p in result["pages"] if p["page_number"] in group})
         return second
+
+    def _audit_pages(self, pdf: Path, output_dir: Path | None, stem: str | None, by_number: dict[int, dict[str, Any]],
+                     reasons: dict[int, list[str]], warnings: list[str]) -> None:
+        clean = [n for n in sorted(reasons) if not reasons[n] and by_number[n].get("blocks")]
+        step = max(1, round(1 / self._audit))
+        sample = clean[::step]  # evenly spread, always starting with the first clean page
+        if not sample:
+            return
+        try:
+            second = self._cloud.parse(pdf, output_dir, stem=stem, pages=sample)
+        except Exception as error:  # a failed audit costs only the audit
+            warnings.append(f"audit_failed: {type(error).__name__}: {error}")
+            return
+        for other in second["pages"]:
+            n = other["page_number"]
+            if n not in sample or not other.get("blocks"):
+                continue
+            score = agreement(by_number[n], other)
+            route = by_number[n]["route"]
+            route["audit"] = {"agreement": score, "reader": other["blocks"][0].get("source", getattr(self._cloud, "name", "second-reader"))}
+            if score < AGREE:
+                route["flags"] = [*route["flags"], "readers_disagree"]
 
     def parse(self, pdf: Path, output_dir: Path | None, *, stem: str | None = None, pages: list[int] | None = None) -> dict[str, Any]:
         try:
@@ -163,6 +201,8 @@ class CascadeEngine:
                     for n, why in reasons.items():
                         if why:
                             by_number[n] = self._choose(by_number[n], second.get(n), why)
+        if self._cloud is not None and self._audit > 0:
+            self._audit_pages(pdf, output_dir, stem, by_number, reasons, warnings)
         result = assemble(pdf, [by_number[n] for n in sorted(by_number)], pdf_metadata, self.name)
         result["document"]["warnings"] = warnings
         return result

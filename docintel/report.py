@@ -47,6 +47,21 @@ def load(output_dir: Path) -> list[dict[str, Any]]:
     return documents
 
 
+def _audit(documents: list[dict[str, Any]]) -> dict[str, Any]:
+    """How the local-first routing went: what was sent, what failed, and how far the first reader agreed with the second."""
+    routed = [(d, page["route"], page["page_number"]) for d in documents for page in d.get("pages") or [] if page.get("route")]
+    audited = [(d, route, n) for d, route, n in routed if route.get("audit")]
+    scores = [route["audit"]["agreement"] for _, route, _ in audited]
+    return {
+        "pages": len(routed), "audited": len(audited),
+        "mean_agreement": round(sum(scores) / len(scores)) if scores else None,
+        "disagree": [{"name": _where(d), "page": n, "agreement": route["audit"]["agreement"]}
+                     for d, route, n in audited if "readers_disagree" in route["flags"]],
+        "sent_to_second_reader": sum(bool(route["sent_because"]) for _, route, _ in routed),
+        "second_reader_failed": sum("second_reader_failed" in route["flags"] for _, route, _ in routed),
+    }
+
+
 def summarise(documents: list[dict[str, Any]], manifest: dict[str, Any] | None = None) -> dict[str, Any]:
     routes = collections.Counter((d.get("router") or {}).get("selected") for d in documents)
     kinds = collections.Counter(d.get("document_kind") for d in documents)
@@ -85,6 +100,7 @@ def summarise(documents: list[dict[str, Any]], manifest: dict[str, Any] | None =
                    "pages": d.get("page_count")}
                   for d in worst],
         "failures": (manifest or {}).get("failures", []),
+        "audit": _audit(documents),
     }
 
 
@@ -97,6 +113,15 @@ def render(report: dict[str, Any]) -> str:
     quality = report["quality"]
     if quality["median"] is not None:
         lines.append(f"{'quality':<10}min {quality['min']:.2f}  p10 {quality['p10']:.2f}  median {quality['median']:.2f}")
+    audit = report["audit"]
+    if audit["pages"]:
+        line = f"{'audit':<10}{audit['audited']} of {audit['pages']} pages read twice"
+        line += f", mean agreement {audit['mean_agreement']}%" if audit["mean_agreement"] is not None else ""
+        lines.append(line + f"; {audit['sent_to_second_reader']} sent to the second reader")
+        if audit["second_reader_failed"]:
+            lines.append(f"{'':<10}{audit['second_reader_failed']} pages could not reach the second reader")
+        for row in audit["disagree"][:5]:
+            lines.append(f"            readers disagree: {row['name']} p{row['page']} ({row['agreement']}%)")
     failures = report["failures"]
     lines.append(f"{'failures':<10}{len(failures)}")
     for failure in failures[:5]:

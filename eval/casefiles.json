@@ -1,0 +1,10 @@
+{
+  "landsale": {
+    "tuned_on": true,
+    "note": "page-header handling and free-text document types were changed after reading its errors"
+  },
+  "rekodiq": {
+    "tuned_on": true,
+    "note": "cues, type list, routing checks and the Urdu gates were built and measured on it"
+  }
+}

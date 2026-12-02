@@ -54,10 +54,32 @@ def test_pages_keep_their_physical_order_and_numbers():
     assert [p["page"] for p in out["pages"]] == [1, 2]
 
 
+def test_a_header_that_does_not_repeat_is_the_documents_own_heading_and_stays_in_the_text():
+    """Nemotron types a court's heading on page 1 as a running header; dropping it loses the court name."""
+    first = page([block("IN THE HIGH COURT OF SINDH AT KARACHI", type="header", order=0), block("Suit No. 1118 of 2005", order=1)])
+    second = page([block("Body of the second page.", order=0)], number=2)
+    out = facts(first, second)["pages"][0]
+    assert out["text"].startswith("IN THE HIGH COURT OF SINDH AT KARACHI")
+    assert out["blocks"][0]["text"] == "IN THE HIGH COURT OF SINDH AT KARACHI" and out["blocks"][0]["type"] == "heading"
+    assert out["header_text"] == "IN THE HIGH COURT OF SINDH AT KARACHI"  # still reported there too
+
+
+def test_a_single_page_has_nothing_to_repeat_against_so_its_header_and_footer_stay_in_the_text():
+    out = facts(page([block("Court heading", type="header", order=0), block("Body.", order=1), block("Page 1", type="footer", order=2)]))["pages"][0]
+    assert "Court heading" in out["text"] and "Page 1" in out["text"] and out["header_text"] == "Court heading"
+
+
+def test_a_header_that_repeats_across_pages_is_running_text_even_when_its_page_number_changes():
+    pages = [page([block(f"W.P No.10464 of 2021 Page {n}", type="header", order=0), block(f"Body {n}.", order=1)], number=n) for n in (1, 2, 3)]
+    for out in facts(*pages)["pages"]:
+        assert out["text"].startswith("Body") and "W.P" not in out["text"] and "W.P" in out["header_text"]
+
+
 def test_headers_and_footers_are_reported_apart_and_leave_the_body_text():
     body = page([block("Header text", type="header", order=0), block("The body.", order=1),
                  block("Page 4", type="footer", order=2)])
-    [out] = facts(body)["pages"]
+    again = page([block("Header text", type="header", order=0), block("More.", order=1), block("Page 5", type="footer", order=2)], number=2)
+    out = facts(body, again)["pages"][0]
     assert out["header_text"] == "Header text" and out["footer_text"] == "Page 4"
     assert out["printed_page_number"] == "4"
     assert out["text"] == "The body." and [b["text"] for b in out["blocks"]] == ["The body."]
