@@ -8,13 +8,14 @@ read from all its pages, so a page-one title and the body cues vote together.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from docintel.parsed import documents
 
 from docintel.understand.classify import CUES, Classification, classify
+from docintel.understand.doctype import decide
 
 # How much of a page counts as its opening line(s).
 OPENING_CHARS = 90
@@ -70,20 +71,29 @@ def segment(page_texts: list[str]) -> list[Segment]:
     ]
 
 
-def classify_folder(parsed: Path) -> dict[str, dict[str, Any]]:
+def classify_folder(parsed: Path, brain: Any = None, hints: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
     """What each parsed file is, and the documents inside it.
 
-    A file is named by its first document; ``documents`` lists every document with its pages.
+    A file is named by its first document; ``documents`` lists every document with its pages.  Each
+    document's kind is decided by ``docintel.understand.doctype.decide``: the model (``brain``) when there
+    is one, checked against its quote, with the keyword rules as a second opinion.  ``hints`` (stem ->
+    kind) is what the intake already knows from the original file; it decides without a model.
     """
     types = {}
     for stem, document in documents(parsed):
+        if hints and stem in hints:
+            entry = {"kind": hints[stem], "confidence": 1.0, "reasons": ["intake:original_type"], "source": "intake",
+                     "needs_review": False, "evidence": None}
+            types[stem] = {**entry, "documents": [{"first_page": 1, "last_page": len(document["pages"]), **entry}]}
+            continue
         texts = [chr(10).join(block["text"] for block in page["blocks"]) for page in document["pages"]]
         found = segment(texts) or [Segment(1, 0, "unknown", 0.0, ())]
-        first = found[0]
-        types[stem] = {
-            "kind": first.kind,
-            "confidence": round(first.confidence, 3),
-            "reasons": list(first.reasons),
-            "documents": [{**asdict(part), "confidence": round(part.confidence, 3), "reasons": list(part.reasons)} for part in found],
-        }
+        parts = []
+        for part in found:
+            pages = document["pages"][part.first_page - 1 : part.last_page]
+            rules = Classification(part.kind, part.confidence, part.reasons)
+            parts.append({"first_page": part.first_page, "last_page": part.last_page, **decide(pages, rules, brain)})
+        first = parts[0]
+        types[stem] = {key: first[key] for key in ("kind", "confidence", "reasons", "source", "needs_review", "evidence")}
+        types[stem]["documents"] = parts
     return types

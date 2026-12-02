@@ -150,3 +150,14 @@ def test_the_contract_lets_the_item_row_name_its_own_files(intake):
     (folder / "item.json").write_text(json.dumps({"item_id": "named", "sha256": "e" * 64, "render": "pages.pdf"}), encoding="utf-8")
     [loaded] = load_items(intake)
     assert loaded["render"] == folder / "pages.pdf"
+
+
+def test_the_type_of_the_original_is_the_document_type_not_a_guess(intake, tmp_path):
+    item(intake, "chat", lines=CHAT.splitlines(), original=("WhatsApp Chat with Farid.txt", CHAT))
+    item(intake, "mail", lines=["From: Farid", "Subject: Lease"], original=("m.eml", EML))
+    item(intake, "letter", lines=["Dear Sir, we refer to the lease.", "Yours faithfully"])
+    out = tmp_path / "out"
+    run_items(intake, out)
+    types = json.loads((out / "document_types.json").read_text(encoding="utf-8"))
+    assert (types["chat"]["kind"], types["chat"]["source"]) == ("chat", "intake")
+    assert types["mail"]["kind"] == "email" and types["letter"]["source"] != "intake"

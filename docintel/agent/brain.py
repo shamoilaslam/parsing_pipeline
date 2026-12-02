@@ -67,3 +67,41 @@ class HFBrain:
             out = model.generate(**ids, max_new_tokens=MAX_NEW_TOKENS, do_sample=False)
         self.last_reply = tokenizer.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True)
         return first_json_object(self.last_reply)
+
+
+# Picking from a closed list needs no deep thinking: the lite model answered in 1-2 s where the full flash
+# models took about two minutes a call (measured 2026-12-02).
+TEXT_MODEL = "gemini-3.5-flash-lite"
+
+
+class GeminiBrain:
+    """The same contract through Gemini: a third party, so used only when the policy allows one.
+
+    Temperature 0 and a JSON reply.  The key travels in a header, never the URL.  A failed call is an
+    unusable answer (None), never a guess; the error is kept in ``last_error``.
+    """
+
+    def __init__(self, key: str | None = None, model: str | None = None) -> None:
+        import os
+
+        self._key = key or os.getenv("GEMINI_API_KEY")
+        self.model = model or os.getenv("GEMINI_TEXT_MODEL", TEXT_MODEL)
+        self.last_reply: str | None = None
+        self.last_error: str | None = None
+
+    def json(self, prompt: str) -> dict[str, Any] | None:
+        from docintel.engines.urdu_vision import _json_request, _response_text
+
+        try:
+            payload = _json_request(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
+                {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                 "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "maxOutputTokens": 1024,
+                                      "thinkingConfig": {"thinkingLevel": "low"}}},
+                {"x-goog-api-key": self._key},
+            )
+        except Exception as error:
+            self.last_error = f"{type(error).__name__}: {error}"
+            return None
+        self.last_reply = _response_text(payload)
+        return first_json_object(self.last_reply)

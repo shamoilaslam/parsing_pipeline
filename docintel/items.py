@@ -37,6 +37,7 @@ from docintel.ingest.email import read_headers, sidecar_path
 from docintel.ingest.office import docx_properties, docx_sidecar
 from docintel.ingest.sheets import READERS as SHEET_READERS, read_sheets
 from docintel.ingest.slides import read_slides
+from docintel.understand.doctype import intake_kind
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 MAX_PAGES = 5000
@@ -173,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
 
     staged = args.out / STAGED
     staged.mkdir(parents=True, exist_ok=True)
-    status, ready = [], []
+    status, ready, kinds = [], [], {}
     for item in load_items(args.intake):
         reason = _reason(item, args.max_pages)
         if reason:
@@ -186,8 +187,12 @@ def main(argv: list[str] | None = None) -> int:
         extras, warnings = _from_original(item, pdf)
         native, native_warnings = _native(item)
         ready.append((item, extras, native, warnings + native_warnings))
+        if (kind := intake_kind(item["original"].name if item["original"] else None, is_chat="chat" in extras)):
+            kinds[item["id"]] = kind
 
-    code = run.main([str(staged), "--out", str(args.out), *passthrough]) if ready else 0
+    hints = staged / "kinds.json"
+    hints.write_text(json.dumps(kinds), encoding="utf-8")
+    code = run.main([str(staged), "--out", str(args.out), "--kinds", str(hints), *passthrough]) if ready else 0
     for item, extras, native, warnings in ready:
         parsed = _finish(args.out, item, extras, native, warnings)
         status.append({"item_id": item["id"], "status": "parsed" if parsed else "failed", "reason": None if parsed else "parse_failed"})

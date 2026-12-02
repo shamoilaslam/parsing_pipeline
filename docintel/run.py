@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 from docintel import pipeline, report
+from docintel.agent.brain import GeminiBrain
 from docintel.akn.build import write_akn
 from docintel.facts import write_folder
 from docintel.engines.nemotron_gpu import default_model
@@ -73,6 +74,7 @@ def main(argv: list[str] | None = None) -> int:
         help="read Urdu with a vision model on this machine (a hub id or folder); it is loaded only when a crop needs it. "
         "A crop is kept only if two readings of it agree; with --urdu-policy local nothing leaves the machine",
     )
+    parser.add_argument("--kinds", type=Path, help="JSON of stem -> kind the intake already knows (e-mail, spreadsheet, chat, deck); those are not guessed")
     parser.add_argument("--clean", action="store_true", help="when done, delete the working files (page renders, conversions, timings, Urdu queues); outputs stay")
     args = parser.parse_args(argv)
     load_dotenv()
@@ -118,7 +120,11 @@ def main(argv: list[str] | None = None) -> int:
             json.dumps(ingest_failures, ensure_ascii=False, indent=2), encoding="utf-8"
         )
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
-    types = classify_folder(out)
+    # Document types: a model picks from a closed list and must quote its proof (Gemini, only when the policy
+    # allows a third party); the keyword rules are the second opinion, and alone when there is no model.
+    brain = GeminiBrain() if args.policy == "third_party" and os.environ.get("GEMINI_API_KEY") else None
+    hints = json.loads(args.kinds.read_text(encoding="utf-8")) if args.kinds else None
+    types = classify_folder(out, brain=brain, hints=hints)
     (out / "document_types.json").write_text(json.dumps(types, ensure_ascii=False, indent=2), encoding="utf-8")
     retract_non_court(out, types)
     write_akn(out, types)

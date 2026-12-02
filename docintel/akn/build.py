@@ -18,6 +18,7 @@ from typing import Any
 
 from docintel.akn.ecli import ecli
 from docintel.legal.courts import COURTS
+from docintel.understand.doctype import COURT_KINDS, court_document  # noqa: F401  (COURT_KINDS is re-exported)
 from docintel.legal.statute_sections import section_bodies
 from docintel.parsed import documents
 
@@ -211,7 +212,6 @@ def to_akn(payload: dict[str, Any]) -> dict[str, Any]:
     return _judgment(payload)
 
 
-COURT_KINDS = {"judgment", "order"}
 # A court document names its court at the top.  A licence that merely mentions one does not.
 COURT_HEADING = re.compile(
     r"(?i)^\s*(?:in\s+the\s+)?(?:[A-Za-z.,'-]+\s+){0,4}?"
@@ -235,7 +235,7 @@ def write_akn(parsed: Path, types: dict[str, dict[str, Any]]) -> list[str]:
     written = []
     for stem, payload in documents(parsed):
         is_act = payload["document"].get("document_kind") == "statute"
-        if not is_act and not (types.get(stem, {}).get("kind") in COURT_KINDS and names_a_court(payload)):
+        if not is_act and not (court_document(types.get(stem, {})) and names_a_court(payload)):
             continue
         target = parsed / "akn" / f"{stem}.json"
         target.parent.mkdir(exist_ok=True)
