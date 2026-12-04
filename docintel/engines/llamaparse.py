@@ -18,8 +18,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -61,9 +62,22 @@ def credits_used(result: dict[str, Any], tier: str) -> float:
     return sum(CREDITS_PER_PAGE["cost_effective"] if page.get("cost_optimized") else CREDITS_PER_PAGE[tier] for page in pages)
 
 
-def api_key() -> str | None:
+def clean_key(value: str | None) -> str | None:
+    """A key as it was meant: a pasted one often carries a newline, quotes, ``Bearer`` or ``NAME=`` around it."""
+    if not value:
+        return None
+    key = value.strip().strip("\"'").strip()
+    key = re.sub(r"^[Bb][Ee][Aa][Rr][Ee][Rr]\s+|^[A-Z][A-Z0-9_]*\s*=\s*", "", key).strip().strip("\"'").strip()  # NAME= is upper-case: a key is not
+    return key or None
+
+
+def pick_key(env: Mapping[str, str]) -> str | None:
     """The EU key when there is one: a key only works in the region it was created in (EU_BASE_URL is EU)."""
-    return os.environ.get("LLAMA_CLOUD_API_KEY_EU") or os.environ.get("LLAMA_CLOUD_API_KEY") or None
+    return clean_key(env.get("LLAMA_CLOUD_API_KEY_EU")) or clean_key(env.get("LLAMA_CLOUD_API_KEY"))
+
+
+def api_key() -> str | None:
+    return pick_key(os.environ)
 
 
 def request_config(pages: list[int], languages: list[str], tier: str) -> dict[str, Any]:

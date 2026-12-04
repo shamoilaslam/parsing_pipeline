@@ -40,6 +40,14 @@ def test_a_refused_key_is_a_failure_and_the_key_is_never_in_the_report():
     assert "llx-secret" not in str(result)
 
 
+def test_a_refused_key_says_what_shape_it_has_and_a_pasted_newline_is_not_the_cause():
+    get = getter({"llamaindex.ai": 401, "googleapis": 200, "openai.com": 200})
+    result = check({**ENV, "LLAMA_CLOUD_API_KEY": "llx-secret\n"}, get)
+    [row] = failures(result)
+    assert row["detail"] == "HTTP 401; the key has 10 characters, starts llx-" and "llx-secret" not in str(result)
+    assert get.seen[0][1] == {"Authorization": "Bearer llx-secret"}  # the newline was cleaned before it was sent
+
+
 def test_gemini_answers_400_to_a_bad_key():
     result = check(ENV, getter({"llamaindex.ai": 200, "googleapis": 400, "openai.com": 200}))
     assert [row["provider"] for row in failures(result)] == ["gemini"]

@@ -13,7 +13,7 @@ from typing import Any, Callable
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from docintel.engines.llamaparse import EU_BASE_URL
+from docintel.engines.llamaparse import EU_BASE_URL, clean_key, pick_key
 
 Get = Callable[[str, dict[str, str]], int]
 REFUSED = {400, 401, 403}
@@ -29,12 +29,17 @@ def http_get(url: str, headers: dict[str, str]) -> int:
 
 def _providers(env: dict[str, str]) -> list[tuple[str, str | None, str, Callable[[str], dict[str, str]]]]:
     return [
-        ("llamaparse", env.get("LLAMA_CLOUD_API_KEY_EU") or env.get("LLAMA_CLOUD_API_KEY"),
+        ("llamaparse", pick_key(env),
          f"{EU_BASE_URL}/api/v2/parse?page_size=1", lambda key: {"Authorization": f"Bearer {key}"}),
-        ("gemini", env.get("GEMINI_API_KEY"), "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
+        ("gemini", clean_key(env.get("GEMINI_API_KEY")), "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
          lambda key: {"x-goog-api-key": key}),
-        ("openai", env.get("OPENAI_API_KEY"), "https://api.openai.com/v1/models", lambda key: {"Authorization": f"Bearer {key}"}),
+        ("openai", clean_key(env.get("OPENAI_API_KEY")), "https://api.openai.com/v1/models", lambda key: {"Authorization": f"Bearer {key}"}),
     ]
+
+
+def _shape(key: str) -> str:
+    """What a refused key looks like, without showing it: a short or odd key is usually a bad paste."""
+    return f"the key has {len(key)} characters" + (", starts llx-" if key.startswith("llx-") else ", does not start llx-")
 
 
 def check(env: dict[str, str], get: Get | None = None) -> list[dict[str, Any]]:
@@ -50,7 +55,8 @@ def check(env: dict[str, str], get: Get | None = None) -> list[dict[str, Any]]:
             rows.append({"provider": name, "status": "unreachable", "detail": type(error).__name__})
             continue
         status = "ok" if code < 300 else "refused" if code in REFUSED else "quota" if code == 429 else "unreachable"
-        rows.append({"provider": name, "status": status, **({} if status == "ok" else {"detail": f"HTTP {code}"})})
+        detail = f"HTTP {code}" + (f"; {_shape(key)}" if status == "refused" else "")
+        rows.append({"provider": name, "status": status, **({} if status == "ok" else {"detail": detail})})
     return rows
 
 

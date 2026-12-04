@@ -268,6 +268,14 @@ def test_the_eu_key_is_preferred_and_either_name_turns_the_cloud_on(monkeypatch)
     assert api_key() is None
 
 
+def test_a_pasted_key_loses_the_newline_quotes_and_prefix_that_came_with_it():
+    from docintel.engines.llamaparse import clean_key
+
+    assert clean_key("llx-abc123\n") == "llx-abc123" and clean_key('  "llx-abc123" ') == "llx-abc123"
+    assert clean_key("Bearer llx-abc123") == "llx-abc123" and clean_key("LLAMA_CLOUD_API_KEY_EU=llx-abc123") == "llx-abc123"
+    assert clean_key("abcdef==") == "abcdef==" and clean_key("   ") is None and clean_key(None) is None
+
+
 # --- a real LlamaParse response (synthetic casefile X01, page 2, EU, agentic, 2026-12) ---------------------------
 
 
