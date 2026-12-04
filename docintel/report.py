@@ -62,7 +62,22 @@ def _audit(documents: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def summarise(documents: list[dict[str, Any]], manifest: dict[str, Any] | None = None) -> dict[str, Any]:
+def load_routed(output_dir: Path) -> list[dict[str, Any]]:
+    """The documents' pages with their routes: they live in the page files, not in the metadata files ``load`` reads."""
+    routed = []
+    for path in sorted(output_dir.glob("*.json")):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(payload, dict) and isinstance(payload.get("pages"), list) and isinstance(payload.get("document"), dict):
+            routed.append({"source_file": payload["document"].get("source_file"), "source_name": payload["document"].get("source_name"),
+                           "pages": payload["pages"]})
+    return routed
+
+
+def summarise(documents: list[dict[str, Any]], manifest: dict[str, Any] | None = None,
+              routed: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     routes = collections.Counter((d.get("router") or {}).get("selected") for d in documents)
     kinds = collections.Counter(d.get("document_kind") for d in documents)
     statuses = collections.Counter((d.get("diagnostics") or {}).get("status") for d in documents)
@@ -100,7 +115,7 @@ def summarise(documents: list[dict[str, Any]], manifest: dict[str, Any] | None =
                    "pages": d.get("page_count")}
                   for d in worst],
         "failures": (manifest or {}).get("failures", []),
-        "audit": _audit(documents),
+        "audit": _audit(documents if routed is None else routed),
     }
 
 

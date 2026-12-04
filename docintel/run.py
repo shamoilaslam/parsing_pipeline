@@ -145,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     urdu_ceiling = "local" if args.policy == "local" else args.urdu_policy
     write_folder(out, out / "facts", urdu_ceiling=urdu_ceiling, mark_reader=pipeline.model_reader(model) if model else None,
                  urdu_reader=hf_reader(args.urdu_local_model) if args.urdu_local_model else None)
-    summary = report.summarise(report.load(out), manifest)
+    summary = report.summarise(report.load(out), manifest, routed=report.load_routed(out))
     (out / "report.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print(report.render(summary))
     if args.clean:

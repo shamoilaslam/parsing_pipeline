@@ -107,3 +107,18 @@ def test_the_report_says_how_far_the_first_reader_was_trusted_and_where_the_read
 
 def test_a_run_with_no_routes_has_an_empty_audit():
     assert summarise([document()])["audit"]["pages"] == 0
+
+
+def test_the_routes_are_read_from_the_page_files_because_the_metadata_files_carry_no_pages():
+    import tempfile
+    from docintel.report import load_routed
+
+    with tempfile.TemporaryDirectory() as folder:
+        out = Path(folder)
+        (out / "a.json").write_text(json.dumps({"document": {"source_file": "D:/in/a.pdf", "source_name": "a.pdf"},
+                                                 "pages": [{"page_number": 1, "route": {"reader": "nemotron-parse", "sent_because": [], "flags": [],
+                                                                                        "audit": {"agreement": 97, "reader": "llamaparse-agentic"}}}]}), encoding="utf-8")
+        (out / "manifest.json").write_text("{}", encoding="utf-8")  # not a document
+        routed = load_routed(out)
+    assert len(routed) == 1
+    assert summarise([document()], routed=routed)["audit"]["mean_agreement"] == 97
