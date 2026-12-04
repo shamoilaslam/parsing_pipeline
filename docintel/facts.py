@@ -28,6 +28,7 @@ from docintel.engines.marks_pass import MarkReader, read_marks
 from docintel.engines.urdu_local import Reader
 from docintel.ingest.email import sidecar_path
 from docintel.ingest.office import docx_sidecar
+from docintel.page_quality import page_flags
 from docintel.parsed import documents
 from docintel.lines import line_boxes
 from docintel.skew import estimate_skew
@@ -253,6 +254,8 @@ def _page(page: dict[str, Any], image: str | None, image_file: Path | None = Non
         skew = ((page.get("scan") or {}).get("preprocessing") or {}).get("estimated_skew_degrees")
     if skew is not None and abs(skew) > SKEW_FLAG_DEGREES:
         flags.append("skewed")
+    if picture is not None and kind != "text_layer":
+        flags += page_flags(picture)  # blurred, dark_band, photo_of_page: advisory, from the page image
     engine = next((block["source"] for block in ocr_blocks if block.get("source")), None)
     return {
         **out, "status": "ok", "source": kind,

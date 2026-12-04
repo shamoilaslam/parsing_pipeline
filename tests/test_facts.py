@@ -410,6 +410,41 @@ def test_a_tilted_scan_gets_its_measured_skew_and_the_skewed_flag(tmp_path):
     assert abs(quality["skew_degrees"] - 2.0) <= 0.3 and "skewed" in quality["flags"]
 
 
+def _scan_pdf(tmp_path, blur):
+    import cv2
+    import numpy as np
+
+    scan = np.full((1200, 900, 3), 225, np.uint8)
+    for row in range(26):
+        cv2.putText(scan, "The Manager shall maintain separate and proper books and accounts of the venture", (70, 90 + row * 40),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.62, (30, 30, 30), 1)
+    scan[:, -30:] = 55  # a scanner's dark band down the right edge
+    if blur:
+        scan = cv2.GaussianBlur(scan, (0, 0), 3)
+    cv2.imwrite(str(tmp_path / "scan.png"), scan)
+    doc = fitz.open()
+    doc.new_page(width=600, height=800).insert_image(fitz.Rect(0, 0, 600, 800), filename=str(tmp_path / "scan.png"))
+    doc.save(tmp_path / "scan.pdf")
+    return tmp_path / "scan.pdf"
+
+
+def test_a_scan_that_is_blurred_or_has_a_dark_band_says_so_in_its_flags(tmp_path):
+    pdf = _scan_pdf(tmp_path, blur=True)
+    scanned = page([block("Text.", source="nemotron-3.5-parse")], extraction="scanned")
+    flags = facts_file(result(scanned), pdf=pdf, folder=tmp_path / "facts")["pages"][0]["quality"]["flags"]
+    assert "blurred" in flags and "dark_band" in flags
+
+
+def test_a_text_layer_page_is_never_measured_as_an_image(tmp_path):
+    pdf = tmp_path / "t.pdf"
+    doc = fitz.open()
+    page_ = doc.new_page(width=600, height=800)
+    page_.insert_text((60, 100), "Text layer.", fontsize=11)
+    doc.save(pdf)
+    flags = facts_file(result(page([block("Text layer.")])), pdf=pdf, folder=tmp_path / "facts")["pages"][0]["quality"]["flags"]
+    assert not {"blurred", "dark_band", "photo_of_page"} & set(flags)
+
+
 def test_a_text_layer_page_is_not_measured_for_skew(tmp_path):
     pdf = tmp_path / "t.pdf"
     doc = fitz.open()
